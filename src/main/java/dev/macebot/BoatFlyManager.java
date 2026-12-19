@@ -2,7 +2,9 @@ package dev.macebot;
 
 import net.minecraft.client.MinecraftClient;
 
-import net.minecraft.entity.vehicle.AbstractBoatEntity;
+import net.minecraft.entity.Entity;
+
+import net.minecraft.registry.Registries;
 
 import net.minecraft.server.MinecraftServer;
 
@@ -15,40 +17,83 @@ public class BoatFlyManager {
     private static final BotSettings settings =
         MaceBotClient.SETTINGS;
 
-    private static AbstractBoatEntity clientBoat;
+    private static Entity clientBoat = null;
+
+    private static Entity serverBoat = null;
 
     private static boolean originalClientGravity;
-    private static boolean originalClientNoClip;
-
-    private static volatile FlightInput input;
-
-    private static AbstractBoatEntity serverBoat;
 
     private static boolean originalServerGravity;
+
+    private static boolean originalClientNoClip;
+
     private static boolean originalServerNoClip;
 
-    private record FlightInput(
+    private static volatile FlightData flightData;
+
+    // ============================
+    // FLIGHT DATA
+    // ============================
+
+    private record FlightData(
 
         UUID playerId,
 
         UUID boatId,
 
-        double x,
+        double motionX,
 
-        double y,
+        double motionY,
 
-        double z,
+        double motionZ,
 
         boolean noClip
 
     ) {}
+
+    // ============================
+    // BOAT DETECTION
+    // ============================
+
+    private static boolean isBoat(Entity entity) {
+
+        if (entity == null) {
+
+            return false;
+        }
+
+        String id = Registries.ENTITY_TYPE
+            .getId(entity.getType())
+            .getPath();
+
+        return id.equals("boat")
+
+            || id.equals("chest_boat")
+
+            || id.endsWith("_boat")
+
+            || id.endsWith("_raft");
+    }
+
+    // ============================
+    // TOGGLE BOAT FLY
+    // ============================
 
     public static void toggle() {
 
         MinecraftClient mc =
             MinecraftClient.getInstance();
 
-        if (mc.getServer() == null) {
+        if (settings.boatFly) {
+
+            stop();
+
+            return;
+        }
+
+        if (mc.player == null ||
+            mc.world == null ||
+            mc.getServer() == null) {
 
             stop();
 
@@ -58,17 +103,14 @@ public class BoatFlyManager {
             return;
         }
 
-        if (settings.boatFly) {
+        settings.boatFly = true;
 
-            stop();
-
-        } else {
-
-            settings.boatFly = true;
-
-            settings.boatStatus = "READY";
-        }
+        settings.boatStatus = "READY";
     }
+
+    // ============================
+    // TOGGLE NOCLIP
+    // ============================
 
     public static void toggleNoClip() {
 
@@ -87,7 +129,22 @@ public class BoatFlyManager {
 
         settings.boatNoClip =
             !settings.boatNoClip;
+
+        if (settings.boatNoClip) {
+
+            settings.boatStatus =
+                "NOCLIP ON";
+
+        } else {
+
+            settings.boatStatus =
+                "NOCLIP OFF";
+        }
     }
+
+    // ============================
+    // STOP BOAT FLY
+    // ============================
 
     public static void stop() {
 
@@ -97,46 +154,62 @@ public class BoatFlyManager {
 
         settings.boatStatus = "OFF";
 
-        input = null;
+        flightData = null;
 
         restoreClientBoat();
     }
 
+    // ============================
+    // RESTORE CLIENT BOAT
+    // ============================
+
     private static void restoreClientBoat() {
 
-        if (clientBoat != null) {
+        if (clientBoat == null) {
 
-            clientBoat.noClip =
-                originalClientNoClip;
-
-            clientBoat.setNoGravity(
-                originalClientGravity
-            );
-
-            clientBoat = null;
+            return;
         }
+
+        clientBoat.setNoGravity(
+            originalClientGravity
+        );
+
+        clientBoat.noClip =
+            originalClientNoClip;
+
+        clientBoat = null;
     }
+
+    // ============================
+    // RESTORE SERVER BOAT
+    // ============================
 
     private static void restoreServerBoat() {
 
-        if (serverBoat != null) {
+        if (serverBoat == null) {
 
-            serverBoat.noClip =
-                originalServerNoClip;
-
-            serverBoat.setNoGravity(
-                originalServerGravity
-            );
-
-            serverBoat = null;
+            return;
         }
+
+        serverBoat.setNoGravity(
+            originalServerGravity
+        );
+
+        serverBoat.noClip =
+            originalServerNoClip;
+
+        serverBoat = null;
     }
+
+    // ============================
+    // CLIENT TICK
+    // ============================
 
     public static void tick(MinecraftClient mc) {
 
         if (!settings.boatFly) {
 
-            input = null;
+            flightData = null;
 
             restoreClientBoat();
 
@@ -152,26 +225,36 @@ public class BoatFlyManager {
             return;
         }
 
-        if (!(mc.player.getVehicle()
-            instanceof AbstractBoatEntity boat)) {
+        if (!mc.player.isAlive()) {
 
-            settings.boatStatus = "RIDE A BOAT";
-
-            input = null;
-
-            restoreClientBoat();
+            stop();
 
             return;
         }
 
-        if (boat.getControllingPassenger()
-            != mc.player) {
+        Entity boat = mc.player.getVehicle();
 
-            settings.boatStatus = "DRIVER ONLY";
+        if (!isBoat(boat)) {
 
-            input = null;
+            flightData = null;
 
             restoreClientBoat();
+
+            settings.boatStatus =
+                "RIDE A BOAT";
+
+            return;
+        }
+
+        if (boat.getFirstPassenger()
+            != mc.player) {
+
+            flightData = null;
+
+            restoreClientBoat();
+
+            settings.boatStatus =
+                "DRIVER ONLY";
 
             return;
         }
@@ -189,33 +272,43 @@ public class BoatFlyManager {
                 boat.noClip;
         }
 
+        // ============================
+        // MOVEMENT INPUT
+        // ============================
+
         double forward = 0.0;
 
-        double sideways = 0.0;
+        double strafe = 0.0;
 
         double vertical = 0.0;
 
         if (mc.currentScreen == null) {
 
-            if (mc.options.forwardKey.isPressed()) {
+            if (mc.options.forwardKey
+                .isPressed()) {
 
                 forward += 1.0;
             }
 
-            if (mc.options.backKey.isPressed()) {
+            if (mc.options.backKey
+                .isPressed()) {
 
                 forward -= 1.0;
             }
 
-            if (mc.options.leftKey.isPressed()) {
+            if (mc.options.leftKey
+                .isPressed()) {
 
-                sideways += 1.0;
+                strafe += 1.0;
             }
 
-            if (mc.options.rightKey.isPressed()) {
+            if (mc.options.rightKey
+                .isPressed()) {
 
-                sideways -= 1.0;
+                strafe -= 1.0;
             }
+
+            // FLY UP
 
             if (MaceBotClient.boatUpKey
                 .isPressed()) {
@@ -223,6 +316,8 @@ public class BoatFlyManager {
                 vertical +=
                     settings.verticalSpeed;
             }
+
+            // FLY DOWN
 
             if (MaceBotClient.boatDownKey
                 .isPressed()) {
@@ -232,40 +327,56 @@ public class BoatFlyManager {
             }
         }
 
+        // ============================
+        // NORMALIZE MOVEMENT
+        // ============================
+
         double length = Math.sqrt(
 
             forward * forward +
 
-            sideways * sideways
+            strafe * strafe
         );
 
         if (length > 1.0) {
 
             forward /= length;
 
-            sideways /= length;
+            strafe /= length;
         }
+
+        // ============================
+        // CAMERA DIRECTION
+        // ============================
 
         double yaw = Math.toRadians(
 
             mc.player.getYaw()
         );
 
-        double x = (
+        double sin = Math.sin(yaw);
 
-            -Math.sin(yaw) * forward +
+        double cos = Math.cos(yaw);
 
-            Math.cos(yaw) * sideways
+        double motionX = (
+
+            -sin * forward +
+
+            cos * strafe
+
+        ) * settings.boatSpeed;
+
+        double motionZ = (
+
+            cos * forward +
+
+            sin * strafe
 
         ) * settings.boatSpeed;
 
-        double z = (
-
-            Math.cos(yaw) * forward +
-
-            Math.sin(yaw) * sideways
-
-        ) * settings.boatSpeed;
+        // ============================
+        // APPLY CLIENT FLIGHT
+        // ============================
 
         boat.setNoGravity(true);
 
@@ -273,44 +384,75 @@ public class BoatFlyManager {
 
         boat.setVelocity(
 
-            x,
+            motionX,
 
             vertical,
 
-            z
+            motionZ
         );
 
-        input = new FlightInput(
+        // ============================
+        // SEND INPUT TO INTEGRATED SERVER
+        // ============================
+
+        flightData = new FlightData(
 
             mc.player.getUuid(),
 
             boat.getUuid(),
 
-            x,
+            motionX,
 
             vertical,
 
-            z,
+            motionZ,
 
             settings.boatNoClip
         );
 
-        settings.boatStatus =
+        // ============================
+        // STATUS
+        // ============================
 
-            settings.boatNoClip
+        if (settings.boatNoClip) {
 
-            ? "FLYING + NOCLIP"
+            settings.boatStatus =
+                "FLYING + NOCLIP";
 
-            : "FLYING";
+        } else if (vertical > 0.0) {
+
+            settings.boatStatus =
+                "ASCENDING";
+
+        } else if (vertical < 0.0) {
+
+            settings.boatStatus =
+                "DESCENDING";
+
+        } else if (forward != 0.0 ||
+                   strafe != 0.0) {
+
+            settings.boatStatus =
+                "FLYING";
+
+        } else {
+
+            settings.boatStatus =
+                "HOVERING";
+        }
     }
+
+    // ============================
+    // INTEGRATED SERVER TICK
+    // ============================
 
     public static void serverTick(
         MinecraftServer server
     ) {
 
-        FlightInput current = input;
+        FlightData data = flightData;
 
-        if (current == null) {
+        if (data == null) {
 
             restoreServerBoat();
 
@@ -320,11 +462,19 @@ public class BoatFlyManager {
         ServerPlayerEntity player =
 
             server.getPlayerManager()
-                .getPlayer(current.playerId());
+                .getPlayer(data.playerId());
 
         if (player == null ||
-            !(player.getVehicle()
-                instanceof AbstractBoatEntity boat)) {
+            !player.isAlive()) {
+
+            restoreServerBoat();
+
+            return;
+        }
+
+        Entity boat = player.getVehicle();
+
+        if (!isBoat(boat)) {
 
             restoreServerBoat();
 
@@ -332,7 +482,7 @@ public class BoatFlyManager {
         }
 
         if (!boat.getUuid().equals(
-            current.boatId()
+            data.boatId()
         )) {
 
             restoreServerBoat();
@@ -340,7 +490,7 @@ public class BoatFlyManager {
             return;
         }
 
-        if (boat.getControllingPassenger()
+        if (boat.getFirstPassenger()
             != player) {
 
             restoreServerBoat();
@@ -361,25 +511,33 @@ public class BoatFlyManager {
                 boat.noClip;
         }
 
+        // ============================
+        // APPLY SERVER FLIGHT
+        // ============================
+
         boat.setNoGravity(true);
 
-        boat.noClip = current.noClip();
+        boat.noClip = data.noClip();
 
         boat.setVelocity(
 
-            current.x(),
+            data.motionX(),
 
-            current.y(),
+            data.motionY(),
 
-            current.z()
+            data.motionZ()
         );
     }
+
+    // ============================
+    // WORLD SHUTDOWN
+    // ============================
 
     public static void serverStopping(
         MinecraftServer server
     ) {
 
-        input = null;
+        flightData = null;
 
         restoreServerBoat();
     }
