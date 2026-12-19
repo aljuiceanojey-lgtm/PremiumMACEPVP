@@ -19,6 +19,8 @@ public class BotSettings {
     public CombatMode combatMode =
         CombatMode.AGGRESSIVE;
 
+    // COMBAT
+
     public boolean enabled = false;
 
     public boolean fireworkBoost = true;
@@ -28,9 +30,6 @@ public class BotSettings {
     public boolean autoRepeat = true;
     public boolean windBurstChain = true;
     public boolean targetLock = true;
-
-    public boolean particles = true;
-    public boolean animation = true;
 
     public int detectionRange = 32;
     public int flightHeight = 12;
@@ -42,6 +41,23 @@ public class BotSettings {
     public int chainCount = 0;
 
     public String status = "READY";
+
+    // MOVEMENT
+
+    public boolean boatFly = false;
+
+    public boolean boatNoClip = false;
+
+    public double boatSpeed = 1.0;
+
+    public double verticalSpeed = 0.5;
+
+    public String boatStatus = "OFF";
+
+    // VISUALS
+
+    public boolean particles = true;
+    public boolean animation = true;
 
     public void cycleTarget() {
 
@@ -62,6 +78,7 @@ public class BotSettings {
             combatMode = CombatMode.HIGH_DAMAGE;
 
             flightHeight = 25;
+
             fireworkDelay = 1500;
 
         } else {
@@ -69,6 +86,7 @@ public class BotSettings {
             combatMode = CombatMode.AGGRESSIVE;
 
             flightHeight = 12;
+
             fireworkDelay = 1000;
         }
     }
@@ -85,41 +103,62 @@ public class BotSettings {
 
     public void cycleHeight() {
 
-        int[] heights = {
-            5, 8, 10, 12, 15,
-            20, 25, 30, 35, 40
-        };
-
         flightHeight = nextValue(
-            heights,
+
+            new int[] {
+                5, 8, 10, 12, 15,
+                20, 25, 30, 35, 40
+            },
+
             flightHeight
         );
     }
 
     public void cycleDelay() {
 
-        int[] delays = {
-            500, 750, 1000, 1250,
-            1500, 2000, 2500, 3000
-        };
-
         fireworkDelay = nextValue(
-            delays,
+
+            new int[] {
+                500, 750, 1000,
+                1250, 1500, 2000,
+                2500, 3000
+            },
+
             fireworkDelay
         );
     }
 
     public void cycleRepeatDelay() {
 
-        int[] delays = {
-            0, 50, 100, 150,
-            250, 500, 750, 1000
-        };
-
         repeatDelay = nextValue(
-            delays,
+
+            new int[] {
+                0, 50, 100, 150,
+                250, 500, 750, 1000
+            },
+
             repeatDelay
         );
+    }
+
+    public void cycleBoatSpeed() {
+
+        boatSpeed += 0.25;
+
+        if (boatSpeed > 2.0) {
+
+            boatSpeed = 0.25;
+        }
+    }
+
+    public void cycleVerticalSpeed() {
+
+        verticalSpeed += 0.25;
+
+        if (verticalSpeed > 1.5) {
+
+            verticalSpeed = 0.25;
+        }
     }
 
     private int nextValue(
