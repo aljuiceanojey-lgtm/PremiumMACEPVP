@@ -1,1241 +1,1193 @@
 package dev.macebot;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ClientPlayerEntity;
-
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.entity.mob.MobEntity;
-import net.minecraft.entity.player.PlayerEntity;
-
-import net.minecraft.item.Item;
-import net.minecraft.item.Items;
-
-import net.minecraft.network.packet.c2s.play
-        .ClientCommandC2SPacket;
-
-import net.minecraft.screen.slot.SlotActionType;
-
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.text.Text;
 
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.MathHelper;
+import java.util.Random;
 
-import java.util.Comparator;
+public class MaceMenuScreen extends Screen {
 
-public class CombatManager {
-
-    private static final BotSettings settings =
+    private final BotSettings settings =
         MaceBotClient.SETTINGS;
 
-    private static LivingEntity target;
+    private final long startTime =
+        System.currentTimeMillis();
 
-    private static int timer = 0;
-    private static int cooldown = 0;
+    private int tab = 0;
 
-    private static long lastFirework = 0;
-    private static long lastAttack = 0;
+    private int panelX;
+    private int panelY;
 
-    private static boolean chainActive = false;
+    private static final int PANEL_WIDTH = 310;
+    private static final int PANEL_HEIGHT = 220;
 
-    private enum Stage {
+    private static final int PURPLE = 0xFFA855F7;
+    private static final int WHITE = 0xFFFFFFFF;
+    private static final int GRAY = 0xFFAAA4BC;
+    private static final int GREEN = 0xFF4ADE80;
+    private static final int RED = 0xFFFF5555;
+    private static final int LIGHT = 0xFFD8B4FE;
 
-        SEARCH,
-        PREPARE,
-        TAKEOFF,
-        CLIMB,
-        DIVE,
-        STRIKE,
-        CHECK_BURST,
-        BURST_ASCENT,
-        BURST_DESCENT,
-        RECOVER
+    public MaceMenuScreen() {
+
+        super(Text.literal("MACE PVP BOT"));
     }
 
-    private static Stage stage = Stage.SEARCH;
+    @Override
+    protected void init() {
 
-    // ============================
-    // START AND STOP
-    // ============================
+        panelX = (width - PANEL_WIDTH) / 2;
 
-    public static void toggle() {
+        panelY = (height - PANEL_HEIGHT) / 2;
 
-        if (settings.enabled) {
-
-            stop();
-
-        } else {
-
-            start();
-        }
+        setupButtons();
     }
 
-    public static void start() {
+    private void setupButtons() {
 
-        settings.enabled = true;
+        clearChildren();
 
-        settings.status = "SEARCHING";
+        // SIDEBAR
 
-        settings.smashCount = 0;
-        settings.chainCount = 0;
+        String[] tabs = {
 
-        target = null;
+            "Combat",
 
-        timer = 0;
-        cooldown = 0;
+            "Targets",
 
-        lastAttack = 0;
-        lastFirework = 0;
+            "Settings",
 
-        chainActive = false;
+            "Chain",
 
-        stage = Stage.SEARCH;
-
-        message("§aBot enabled!");
-    }
-
-    public static void stop() {
-
-        settings.enabled = false;
-
-        settings.status = "STOPPED";
-
-        target = null;
-
-        timer = 0;
-        cooldown = 0;
-
-        chainActive = false;
-
-        stage = Stage.SEARCH;
-
-        message("§cBot stopped!");
-    }
-
-    private static void fail(String reason) {
-
-        stop();
-
-        settings.status = reason;
-
-        message("§c" + reason);
-    }
-
-    private static void message(String text) {
-
-        MinecraftClient mc =
-            MinecraftClient.getInstance();
-
-        if (mc.player != null) {
-
-            mc.player.sendMessage(
-
-                Text.literal(
-                    "§5[MACE BOT] §f" + text
-                ),
-
-                false
-            );
-        }
-    }
-
-    private static void changeStage(Stage next) {
-
-        stage = next;
-
-        timer = 0;
-    }
-
-    // ============================
-    // MAIN GAME TICK
-    // ============================
-
-    public static void tick(MinecraftClient mc) {
-
-        if (!settings.enabled) {
-
-            return;
-        }
-
-        if (mc.player == null ||
-            mc.world == null ||
-            mc.interactionManager == null) {
-
-            stop();
-
-            return;
-        }
-
-        ClientPlayerEntity player = mc.player;
-
-        if (!player.isAlive()) {
-
-            fail("Player died");
-
-            return;
-        }
-
-        if (player.getHealth() <= 6.0F) {
-
-            fail("Low health");
-
-            return;
-        }
-
-        if (mc.currentScreen != null) {
-
-            return;
-        }
-
-        if (cooldown > 0) {
-
-            cooldown--;
-
-            return;
-        }
-
-        if (target != null &&
-            (!target.isAlive() ||
-             target.isRemoved() ||
-             target.isSpectator() ||
-             target.getWorld() != mc.world ||
-             !allowedTarget(player, target))) {
-
-            target = null;
-
-            chainActive = false;
-
-            changeStage(Stage.RECOVER);
-        }
-
-        timer++;
-
-        switch (stage) {
-
-            case SEARCH ->
-                search(mc, player);
-
-            case PREPARE ->
-                prepare(mc, player);
-
-            case TAKEOFF ->
-                takeoff(mc, player);
-
-            case CLIMB ->
-                climb(mc, player);
-
-            case DIVE ->
-                dive(mc, player);
-
-            case STRIKE ->
-                strike(mc, player);
-
-            case CHECK_BURST ->
-                checkBurst(mc, player);
-
-            case BURST_ASCENT ->
-                burstAscent(mc, player);
-
-            case BURST_DESCENT ->
-                burstDescent(mc, player);
-
-            case RECOVER ->
-                recover(mc, player);
-        }
-    }
-
-    // ============================
-    // TARGET DETECTION
-    // ============================
-
-    private static void search(
-        MinecraftClient mc,
-        ClientPlayerEntity player
-    ) {
-
-        settings.status = "SEARCHING";
-
-        if (!player.isOnGround()) {
-
-            return;
-        }
-
-        target = findNearestTarget(mc, player);
-
-        if (target != null) {
-
-            message(
-
-                "§dTarget: §f" +
-                target.getName().getString()
-            );
-
-            changeStage(Stage.PREPARE);
-        }
-    }
-
-    private static LivingEntity findNearestTarget(
-        MinecraftClient mc,
-        ClientPlayerEntity player
-    ) {
-
-        return mc.world.getEntitiesByClass(
-
-            LivingEntity.class,
-
-            player.getBoundingBox().expand(
-                settings.detectionRange
-            ),
-
-            entity ->
-                allowedTarget(player, entity) &&
-                player.distanceTo(entity)
-                    <= settings.detectionRange
-
-        ).stream().min(
-
-            Comparator.comparingDouble(
-
-                entity ->
-                    player.squaredDistanceTo(entity)
-            )
-
-        ).orElse(null);
-    }
-
-    private static boolean allowedTarget(
-        ClientPlayerEntity player,
-        LivingEntity entity
-    ) {
-
-        if (entity == player ||
-            !entity.isAlive() ||
-            entity.isRemoved() ||
-            entity.isSpectator() ||
-            entity.isInvisible()) {
-
-            return false;
-        }
-
-        if (entity instanceof PlayerEntity other) {
-
-            if (other.isCreative() ||
-                player.isTeammate(other)) {
-
-                return false;
-            }
-        }
-
-        return switch (settings.targetMode) {
-
-            case PLAYERS ->
-                entity instanceof PlayerEntity;
-
-            case MOBS ->
-                entity instanceof MobEntity;
-
-            case BOTH ->
-                entity instanceof PlayerEntity ||
-                entity instanceof MobEntity;
+            "Visuals"
         };
-    }
 
-    // ============================
-    // EQUIPMENT PREPARATION
-    // ============================
+        for (int i = 0; i < tabs.length; i++) {
 
-    private static void prepare(
-        MinecraftClient mc,
-        ClientPlayerEntity player
-    ) {
+            final int index = i;
 
-        settings.status = "PREPARING";
+            addButton(
 
-        if (target == null) {
+                (tab == i ? "§d" : "§f") +
+                tabs[i],
 
-            changeStage(Stage.SEARCH);
+                panelX + 10,
 
-            return;
-        }
+                panelY + 49 + i * 26,
 
-        if (findItem(player, Items.MACE) == -1) {
+                80,
 
-            fail("Mace missing");
+                () -> {
 
-            return;
-        }
+                    tab = index;
 
-        if (!settings.fireworkBoost) {
-
-            fail("Enable Fireworks");
-
-            return;
-        }
-
-        if (findItem(
-            player,
-            Items.FIREWORK_ROCKET
-        ) == -1) {
-
-            fail("No fireworks");
-
-            return;
-        }
-
-        if (!wearingElytra(player)) {
-
-            int slot = findItem(
-                player,
-                Items.ELYTRA
+                    setupButtons();
+                }
             );
-
-            if (slot == -1) {
-
-                fail("No Elytra");
-
-                return;
-            }
-
-            swapChest(mc, player, slot);
-
-            cooldown = 3;
-
-            return;
         }
 
-        if (settings.autoChestplate &&
-            findChestplate(player) == -1) {
+        // CLOSE BUTTON
 
-            fail("No chestplate");
+        addButton(
 
-            return;
-        }
+            "§cClose",
 
-        chainActive = false;
+            panelX + 220,
 
-        changeStage(Stage.TAKEOFF);
-    }
+            panelY + 190,
 
-    // ============================
-    // ELYTRA TAKEOFF
-    // ============================
+            80,
 
-    private static void takeoff(
-        MinecraftClient mc,
-        ClientPlayerEntity player
-    ) {
-
-        settings.status = "TAKEOFF";
-
-        if (target == null) {
-
-            changeStage(Stage.RECOVER);
-
-            return;
-        }
-
-        aimAt(
-
-            player,
-
-            target.getX(),
-            player.getEyeY(),
-            target.getZ(),
-
-            30.0F
+            this::close
         );
 
-        player.setPitch(-30.0F);
+        int x = panelX + 110;
 
-        if (player.isGliding()) {
+        int y = panelY + 66;
 
-            changeStage(Stage.CLIMB);
+        switch (tab) {
 
-            return;
-        }
+            // ============================
+            // COMBAT
+            // ============================
 
-        if (timer > 60) {
+            case 0 -> {
 
-            fail("Takeoff failed");
+                addButton(
 
-            return;
-        }
+                    "Firework Boost: " +
+                    state(settings.fireworkBoost),
 
-        if (player.isOnGround()) {
+                    x, y, 185,
 
-            player.jump();
+                    () -> {
 
-            return;
-        }
+                        settings.fireworkBoost =
+                            !settings.fireworkBoost;
 
-        if (player.getVelocity().y < 0 &&
-            timer % 3 == 0) {
+                        setupButtons();
+                    }
+                );
 
-            player.networkHandler.sendPacket(
+                addButton(
 
-                new ClientCommandC2SPacket(
+                    "Auto Chestplate: " +
+                    state(settings.autoChestplate),
 
-                    player,
+                    x, y + 27, 185,
 
-                    ClientCommandC2SPacket
-                        .Mode.START_FALL_FLYING
-                )
-            );
+                    () -> {
+
+                        settings.autoChestplate =
+                            !settings.autoChestplate;
+
+                        setupButtons();
+                    }
+                );
+
+                addButton(
+
+                    "Auto Mace: " +
+                    state(settings.autoMace),
+
+                    x, y + 54, 185,
+
+                    () -> {
+
+                        settings.autoMace =
+                            !settings.autoMace;
+
+                        setupButtons();
+                    }
+                );
+
+                addStartButton(x, y + 81);
+            }
+
+            // ============================
+            // TARGETS
+            // ============================
+
+            case 1 -> {
+
+                addButton(
+
+                    "Target: §d" +
+                    settings.targetMode,
+
+                    x, y, 185,
+
+                    () -> {
+
+                        settings.cycleTarget();
+
+                        setupButtons();
+                    }
+                );
+
+                addButton(
+
+                    "Range: §b" +
+                    settings.detectionRange +
+                    " blocks",
+
+                    x, y + 27, 185,
+
+                    () -> {
+
+                        settings.cycleRange();
+
+                        setupButtons();
+                    }
+                );
+
+                addButton(
+
+                    "Target Lock: " +
+                    state(settings.targetLock),
+
+                    x, y + 54, 185,
+
+                    () -> {
+
+                        settings.targetLock =
+                            !settings.targetLock;
+
+                        setupButtons();
+                    }
+                );
+
+                addStartButton(x, y + 81);
+            }
+
+            // ============================
+            // SETTINGS
+            // ============================
+
+            case 2 -> {
+
+                addButton(
+
+                    "Mode: " + modeName(),
+
+                    x, y, 185,
+
+                    () -> {
+
+                        settings.cycleCombatMode();
+
+                        setupButtons();
+                    }
+                );
+
+                addButton(
+
+                    "Flight Height: §b" +
+                    settings.flightHeight,
+
+                    x, y + 27, 185,
+
+                    () -> {
+
+                        settings.cycleHeight();
+
+                        setupButtons();
+                    }
+                );
+
+                addButton(
+
+                    "Rocket Delay: §e" +
+                    settings.fireworkDelay +
+                    "ms",
+
+                    x, y + 54, 185,
+
+                    () -> {
+
+                        settings.cycleDelay();
+
+                        setupButtons();
+                    }
+                );
+
+                addButton(
+
+                    "Auto Repeat: " +
+                    state(settings.autoRepeat),
+
+                    x, y + 81, 185,
+
+                    () -> {
+
+                        settings.autoRepeat =
+                            !settings.autoRepeat;
+
+                        setupButtons();
+                    }
+                );
+            }
+
+            // ============================
+            // WIND BURST CHAIN
+            // ============================
+
+            case 3 -> {
+
+                addButton(
+
+                    "Wind Burst Chain: " +
+                    state(settings.windBurstChain),
+
+                    x, y, 185,
+
+                    () -> {
+
+                        settings.windBurstChain =
+                            !settings.windBurstChain;
+
+                        setupButtons();
+                    }
+                );
+
+                addButton(
+
+                    "Repeat Delay: " +
+                    repeatName(),
+
+                    x, y + 27, 185,
+
+                    () -> {
+
+                        settings.cycleRepeatDelay();
+
+                        setupButtons();
+                    }
+                );
+
+                addButton(
+
+                    "Auto Repeat: " +
+                    state(settings.autoRepeat),
+
+                    x, y + 54, 185,
+
+                    () -> {
+
+                        settings.autoRepeat =
+                            !settings.autoRepeat;
+
+                        setupButtons();
+                    }
+                );
+
+                addStartButton(x, y + 81);
+            }
+
+            // ============================
+            // VISUALS
+            // ============================
+
+            case 4 -> {
+
+                addButton(
+
+                    "Particles: " +
+                    state(settings.particles),
+
+                    x, y, 185,
+
+                    () -> {
+
+                        settings.particles =
+                            !settings.particles;
+
+                        setupButtons();
+                    }
+                );
+
+                addButton(
+
+                    "Animation: " +
+                    state(settings.animation),
+
+                    x, y + 27, 185,
+
+                    () -> {
+
+                        settings.animation =
+                            !settings.animation;
+
+                        setupButtons();
+                    }
+                );
+            }
         }
     }
 
-    // ============================
-    // FIREWORK CLIMB
-    // ============================
+    private void addStartButton(
 
-    private static void climb(
-        MinecraftClient mc,
-        ClientPlayerEntity player
+        int x,
+        int y
+
     ) {
 
-        settings.status = "BOOSTING";
+        addButton(
 
-        if (target == null) {
+            settings.enabled
 
-            changeStage(Stage.RECOVER);
+                ? "§c§lSTOP BOT"
 
-            return;
-        }
+                : "§a§lSTART BOT",
 
-        if (timer > 120) {
+            x,
+            y,
+            185,
 
-            fail("Flight timeout");
+            () -> {
 
-            return;
-        }
+                CombatManager.toggle();
 
-        if (!player.isGliding()) {
+                if (settings.enabled) {
 
-            if (player.isOnGround()) {
+                    close();
 
-                changeStage(Stage.PREPARE);
+                } else {
+
+                    setupButtons();
+                }
             }
+        );
+    }
 
-            return;
+    private void addButton(
+
+        String label,
+        int x,
+        int y,
+        int buttonWidth,
+        Runnable action
+
+    ) {
+
+        addDrawableChild(
+
+            ButtonWidget.builder(
+
+                Text.literal(label),
+
+                button -> action.run()
+
+            ).dimensions(
+
+                x,
+                y,
+                buttonWidth,
+                20
+
+            ).build()
+        );
+    }
+
+    private String state(boolean enabled) {
+
+        return enabled ? "§aON" : "§cOFF";
+    }
+
+    private String modeName() {
+
+        return settings.combatMode ==
+            BotSettings.CombatMode.AGGRESSIVE
+
+            ? "§cAGGRESSIVE"
+
+            : "§6HIGH DAMAGE";
+    }
+
+    private String repeatName() {
+
+        if (settings.repeatDelay == 0) {
+
+            return "§a0ms INSTANT";
         }
 
-        double height =
+        return "§e" +
+            settings.repeatDelay +
+            "ms";
+    }
 
-            player.getY() - target.getY();
+    @Override
+    public void renderBackground(
 
-        if (height >= settings.flightHeight) {
+        DrawContext context,
+        int mouseX,
+        int mouseY,
+        float delta
 
-            changeStage(Stage.DIVE);
+    ) {
+    }
 
-            return;
+    @Override
+    public void render(
+
+        DrawContext context,
+        int mouseX,
+        int mouseY,
+        float delta
+
+    ) {
+
+        double time = settings.animation
+
+            ? (System.currentTimeMillis()
+                - startTime) / 1000.0
+
+            : 0.0;
+
+        drawBackgroundAnimation(context, time);
+
+        if (settings.particles) {
+
+            drawParticles(context, time);
         }
 
-        aimAt(
+        drawPanel(context, time);
 
-            player,
+        super.render(
 
-            target.getX(),
-            player.getEyeY(),
-            target.getZ(),
-
-            25.0F
+            context,
+            mouseX,
+            mouseY,
+            delta
         );
 
-        player.setPitch(
+        drawLabels(context);
 
-            settings.combatMode ==
-                BotSettings.CombatMode.AGGRESSIVE
-
-                ? -55.0F
-
-                : -70.0F
-        );
-
-        long now = System.currentTimeMillis();
-
-        if (now - lastFirework >=
-            settings.fireworkDelay) {
-
-            int rocketSlot = findItem(
-
-                player,
-
-                Items.FIREWORK_ROCKET
-            );
-
-            if (rocketSlot == -1) {
-
-                fail("Out of fireworks");
-
-                return;
-            }
-
-            selectSlot(player, rocketSlot);
-
-            mc.interactionManager.interactItem(
-
-                player,
-
-                Hand.MAIN_HAND
-            );
-
-            lastFirework = now;
-        }
+        drawIndicator(context, time);
     }
 
     // ============================
-    // INITIAL ELYTRA DIVE
+    // ANIMATED BACKGROUND
     // ============================
 
-    private static void dive(
-        MinecraftClient mc,
-        ClientPlayerEntity player
+    private void drawBackgroundAnimation(
+
+        DrawContext context,
+
+        double time
+
     ) {
 
-        settings.status = "DIVING";
+        context.fill(
 
-        if (target == null) {
+            0, 0,
 
-            changeStage(Stage.RECOVER);
+            width, height,
 
-            return;
+            0xFF070510
+        );
+
+        for (int y = 0; y < height; y += 3) {
+
+            double wave = Math.sin(
+
+                y * 0.025 + time * 0.7
+            );
+
+            double wave2 = Math.cos(
+
+                y * 0.018 + time * 0.5
+            );
+
+            int r = (int) (17 + wave * 6);
+
+            int g = (int) (8 + wave2 * 3);
+
+            int b = (int) (36 + wave * 13);
+
+            int color =
+
+                0xFF000000 |
+
+                (r << 16) |
+
+                (g << 8) |
+
+                b;
+
+            context.fill(
+
+                0,
+                y,
+
+                width,
+                Math.min(y + 3, height),
+
+                color
+            );
         }
 
-        trackTarget(player, 40.0F);
+        // Moving purple glow
 
-        double distance =
+        for (int i = 0; i < 6; i++) {
 
-            player.distanceTo(target);
+            int centerX = (int) (
 
-        double height =
+                width * 0.5 +
 
-            player.getY() - target.getY();
+                Math.sin(time * 0.35 + i)
 
-        if (settings.autoChestplate &&
-            distance < 9.0 &&
-            height > 2.0 &&
-            player.getVelocity().y < 0 &&
-            wearingElytra(player)) {
+                * width * 0.42
+            );
 
-            int chestSlot =
-                findChestplate(player);
+            int centerY = (int) (
 
-            if (chestSlot != -1) {
+                height * 0.5 +
 
-                swapChest(
+                Math.cos(time * 0.25 + i)
 
-                    mc,
-                    player,
-                    chestSlot
+                * height * 0.42
+            );
+
+            for (int r = 100; r > 0; r -= 10) {
+
+                context.fill(
+
+                    centerX - r,
+                    centerY - r,
+
+                    centerX + r,
+                    centerY + r,
+
+                    0x038B5CF6
                 );
             }
         }
 
-        if (settings.autoMace &&
-            distance < 11.0) {
+        // Animated background lines
 
-            equipMace(player);
-        }
+        for (int i = 0; i < 12; i++) {
 
-        if (distance < 5.0) {
+            int lineY = (int) (
 
-            changeStage(Stage.STRIKE);
+                (i * 55 + time * 8)
 
-            return;
-        }
+                % (height + 40)
+            );
 
-        if (player.isOnGround()) {
+            context.fill(
 
-            changeStage(Stage.RECOVER);
+                0,
+                lineY,
 
-            return;
-        }
+                width,
+                lineY + 1,
 
-        if (timer > 160) {
-
-            fail("Dive timeout");
+                0x0CA855F7
+            );
         }
     }
 
     // ============================
-    // MACE SMASH
+    // PARTICLES
     // ============================
 
-    private static void strike(
-        MinecraftClient mc,
-        ClientPlayerEntity player
+    private void drawParticles(
+
+        DrawContext context,
+
+        double time
+
     ) {
 
-        settings.status = "SMASH";
-
-        if (target == null) {
-
-            changeStage(Stage.RECOVER);
+        if (height <= 0 || width <= 0) {
 
             return;
         }
 
-        trackTarget(player, 60.0F);
+        Random random = new Random(7421);
 
-        if (settings.autoMace) {
+        for (int i = 0; i < 110; i++) {
 
-            equipMace(player);
-        }
+            double sx =
 
-        if (tryAttack(mc, player)) {
+                random.nextDouble() * width;
 
-            return;
-        }
+            double sy =
 
-        if (player.isOnGround() ||
-            timer > 40) {
+                random.nextDouble() * height;
 
-            changeStage(Stage.RECOVER);
-        }
-    }
+            double speed =
 
-    private static boolean tryAttack(
-        MinecraftClient mc,
-        ClientPlayerEntity player
-    ) {
+                5 + random.nextDouble() * 18;
 
-        if (target == null ||
-            !target.isAlive()) {
+            int x = (int) (
 
-            return false;
-        }
+                sx +
 
-        if (!player.getMainHandStack()
-            .isOf(Items.MACE)) {
+                Math.sin(time * 0.5 + i) * 14
+            );
 
-            return false;
-        }
+            double py = sy - time * speed;
 
-        if (player.isGliding() ||
-            player.isOnGround()) {
+            int y = (int) (
 
-            return false;
-        }
+                (py % height + height)
 
-        if (player.getVelocity().y >= 0) {
+                % height
+            );
 
-            return false;
-        }
+            int size =
 
-        if (player.fallDistance <= 1.5F) {
+                random.nextBoolean() ? 1 : 2;
 
-            return false;
-        }
+            int alpha = (int) (
 
-        if (player.distanceTo(target) > 2.9F) {
+                110 +
 
-            return false;
-        }
+                70 * Math.sin(time * 1.5 + i)
+            );
 
-        if (!player.canSee(target)) {
+            int color =
 
-            return false;
-        }
+                (alpha << 24) |
 
-        long now = System.currentTimeMillis();
+                0x00C084FC;
 
-        if (now - lastAttack <
-            settings.repeatDelay) {
+            context.fill(
 
-            return false;
-        }
+                x,
+                y,
 
-        mc.interactionManager.attackEntity(
+                x + size,
+                y + size,
 
-            player,
+                color
+            );
 
-            target
-        );
+            if (size == 2) {
 
-        player.swingHand(Hand.MAIN_HAND);
+                context.fill(
 
-        lastAttack = now;
+                    x - 1,
+                    y - 1,
 
-        settings.smashCount++;
+                    x + 3,
+                    y + 3,
 
-        settings.status = "ATTACK SENT";
-
-        changeStage(Stage.CHECK_BURST);
-
-        return true;
-    }
-
-    // ============================
-    // WIND BURST DETECTION
-    // ============================
-
-    private static void checkBurst(
-        MinecraftClient mc,
-        ClientPlayerEntity player
-    ) {
-
-        settings.status = "CHECKING BURST";
-
-        if (!settings.autoRepeat) {
-
-            stop();
-
-            return;
-        }
-
-        if (!settings.windBurstChain ||
-            target == null) {
-
-            changeStage(Stage.RECOVER);
-
-            return;
-        }
-
-        // Detect upward motion after attack.
-        // This is a velocity heuristic.
-
-        if (player.getVelocity().y > 0.30 &&
-            !player.isGliding()) {
-
-            chainActive = true;
-
-            settings.chainCount++;
-
-            settings.status = "WIND BURST";
-
-            changeStage(Stage.BURST_ASCENT);
-
-            return;
-        }
-
-        if (timer > 12) {
-
-            chainActive = false;
-
-            changeStage(Stage.RECOVER);
-        }
-    }
-
-    // ============================
-    // WIND BURST ASCENT
-    // NO ELYTRA
-    // NO FIREWORKS
-    // ============================
-
-    private static void burstAscent(
-        MinecraftClient mc,
-        ClientPlayerEntity player
-    ) {
-
-        settings.status = "BURST UP";
-
-        if (target == null ||
-            !settings.windBurstChain) {
-
-            changeStage(Stage.RECOVER);
-
-            return;
-        }
-
-        if (settings.autoMace) {
-
-            equipMace(player);
-        }
-
-        if (!settings.targetLock) {
-
-            LivingEntity nearest =
-
-                findNearestTarget(mc, player);
-
-            if (nearest != null) {
-
-                target = nearest;
+                    0x20A855F7
+                );
             }
         }
-
-        trackTarget(player, 65.0F);
-
-        if (player.isOnGround()) {
-
-            changeStage(Stage.RECOVER);
-
-            return;
-        }
-
-        // Begin the next descent immediately
-        // when natural upward motion ends.
-
-        if (player.getVelocity().y <= 0.0) {
-
-            changeStage(Stage.BURST_DESCENT);
-
-            return;
-        }
-
-        if (timer > 100) {
-
-            changeStage(Stage.RECOVER);
-        }
     }
 
     // ============================
-    // WIND BURST DESCENT
-    // NO ELYTRA
-    // NO FIREWORKS
+    // PREMIUM PANEL
     // ============================
 
-    private static void burstDescent(
-        MinecraftClient mc,
-        ClientPlayerEntity player
+    private void drawPanel(
+
+        DrawContext context,
+
+        double time
+
     ) {
 
-        settings.status = "CHAIN DIVE";
+        int x = panelX;
 
-        if (target == null) {
+        int y = panelY;
 
-            changeStage(Stage.RECOVER);
+        int w = PANEL_WIDTH;
 
-            return;
-        }
+        int h = PANEL_HEIGHT;
 
-        if (settings.autoMace) {
+        // Shadow
 
-            equipMace(player);
-        }
+        context.fill(
 
-        trackTarget(player, 75.0F);
+            x + 5,
+            y + 6,
 
-        if (tryAttack(mc, player)) {
+            x + w + 5,
+            y + h + 6,
 
-            return;
-        }
-
-        if (player.isOnGround()) {
-
-            chainActive = false;
-
-            changeStage(Stage.RECOVER);
-
-            return;
-        }
-
-        if (timer > 120) {
-
-            chainActive = false;
-
-            changeStage(Stage.RECOVER);
-        }
-    }
-
-    // ============================
-    // RECOVERY AFTER A MISS
-    // ============================
-
-    private static void recover(
-        MinecraftClient mc,
-        ClientPlayerEntity player
-    ) {
-
-        settings.status = "RECOVERING";
-
-        chainActive = false;
-
-        if (!settings.autoRepeat) {
-
-            stop();
-
-            return;
-        }
-
-        if (!player.isOnGround()) {
-
-            if (timer > 200) {
-
-                fail("Recovery timeout");
-            }
-
-            return;
-        }
-
-        long elapsed =
-
-            System.currentTimeMillis() -
-            lastAttack;
-
-        if (elapsed < settings.repeatDelay) {
-
-            return;
-        }
-
-        if (settings.targetLock &&
-            target != null &&
-            allowedTarget(player, target) &&
-            player.distanceTo(target)
-                <= settings.detectionRange) {
-
-            changeStage(Stage.PREPARE);
-
-        } else {
-
-            target = null;
-
-            changeStage(Stage.SEARCH);
-        }
-    }
-
-    // ============================
-    // TARGET TRACKING
-    // ============================
-
-    private static void trackTarget(
-        ClientPlayerEntity player,
-        float rotationSpeed
-    ) {
-
-        if (target == null) {
-
-            return;
-        }
-
-        double prediction =
-
-            chainActive ? 1.0 : 2.0;
-
-        double targetX =
-
-            target.getX() +
-
-            target.getVelocity().x *
-            prediction;
-
-        double targetZ =
-
-            target.getZ() +
-
-            target.getVelocity().z *
-            prediction;
-
-        double targetY =
-
-            target.getY() +
-
-            target.getHeight() * 0.55;
-
-        aimAt(
-
-            player,
-
-            targetX,
-            targetY,
-            targetZ,
-
-            rotationSpeed
-        );
-    }
-
-    // ============================
-    // INVENTORY FUNCTIONS
-    // ============================
-
-    private static void equipMace(
-        ClientPlayerEntity player
-    ) {
-
-        int slot = findItem(
-
-            player,
-
-            Items.MACE
+            0x88000000
         );
 
-        if (slot != -1) {
+        // Glow
 
-            selectSlot(player, slot);
+        for (int i = 12; i > 0; i--) {
+
+            context.fill(
+
+                x - i,
+                y - i,
+
+                x + w + i,
+                y + h + i,
+
+                0x058B5CF6
+            );
+        }
+
+        int pulse = (int) (
+
+            165 + 55 * Math.sin(time * 2)
+        );
+
+        int border =
+
+            0xFF000000 |
+
+            (pulse << 16) |
+
+            0x000052F7;
+
+        context.fill(
+
+            x - 1,
+            y - 1,
+
+            x + w + 1,
+            y + h + 1,
+
+            border
+        );
+
+        // Main panel
+
+        context.fill(
+
+            x, y,
+
+            x + w, y + h,
+
+            0xFF100D1B
+        );
+
+        // Header
+
+        context.fill(
+
+            x + 1,
+            y + 1,
+
+            x + w - 1,
+            y + 38,
+
+            0xFF1D1530
+        );
+
+        context.fill(
+
+            x,
+            y + 38,
+
+            x + w,
+            y + 39,
+
+            0xFF7C3AED
+        );
+
+        // Moving header shine
+
+        int shine = (int) (
+
+            (time * 55) % (w + 35)
+        );
+
+        int left =
+
+            Math.max(x, x + shine - 35);
+
+        int right =
+
+            Math.min(x + w, x + shine);
+
+        if (right > left) {
+
+            context.fill(
+
+                left,
+                y + 38,
+
+                right,
+                y + 39,
+
+                0xFFF0ABFC
+            );
+        }
+
+        // Sidebar
+
+        context.fill(
+
+            x + 5,
+            y + 44,
+
+            x + 95,
+            y + 181,
+
+            0xFF171323
+        );
+
+        // Content area
+
+        context.fill(
+
+            x + 100,
+            y + 44,
+
+            x + w - 5,
+            y + 181,
+
+            0xFF151120
+        );
+
+        // Divider
+
+        context.fill(
+
+            x + 97,
+            y + 47,
+
+            x + 98,
+            y + 178,
+
+            0xFF382551
+        );
+
+        // Selected tab highlight
+
+        int activeY =
+
+            y + 49 + tab * 26;
+
+        context.fill(
+
+            x + 5,
+            activeY - 2,
+
+            x + 93,
+            activeY + 22,
+
+            0x308B5CF6
+        );
+
+        context.fill(
+
+            x + 6,
+            activeY,
+
+            x + 8,
+            activeY + 20,
+
+            PURPLE
+        );
+
+        // Footer
+
+        context.fill(
+
+            x + 8,
+            y + 185,
+
+            x + w - 8,
+            y + 186,
+
+            0xFF37294F
+        );
+
+        // Start button glow
+
+        if (tab == 0 ||
+            tab == 1 ||
+            tab == 3) {
+
+            int glowColor = settings.enabled
+
+                ? 0x35FF3333
+
+                : 0x354ADE80;
+
+            context.fill(
+
+                x + 108,
+                y + 145,
+
+                x + 297,
+                y + 169,
+
+                glowColor
+            );
         }
     }
 
-    private static int findItem(
-        ClientPlayerEntity player,
-        Item item
+    // ============================
+    // TEXT
+    // ============================
+
+    private void drawLabels(
+
+        DrawContext context
+
     ) {
 
-        for (int i = 0; i < 9; i++) {
+        int centerX =
 
-            if (player.getInventory()
-                .getStack(i)
-                .isOf(item)) {
+            panelX + PANEL_WIDTH / 2;
 
-                return i;
-            }
-        }
+        context.drawCenteredTextWithShadow(
 
-        return -1;
-    }
+            textRenderer,
 
-    private static int findChestplate(
-        ClientPlayerEntity player
-    ) {
+            "§lM A C E   P V P   B O T",
 
-        Item[] chestplates = {
+            centerX,
 
-            Items.NETHERITE_CHESTPLATE,
-            Items.DIAMOND_CHESTPLATE,
-            Items.IRON_CHESTPLATE,
-            Items.CHAINMAIL_CHESTPLATE,
-            Items.GOLDEN_CHESTPLATE,
-            Items.LEATHER_CHESTPLATE
+            panelY + 8,
+
+            WHITE
+        );
+
+        context.drawCenteredTextWithShadow(
+
+            textRenderer,
+
+            "PREMIUM  |  v1.2",
+
+            centerX,
+
+            panelY + 23,
+
+            PURPLE
+        );
+
+        String title = switch (tab) {
+
+            case 1 -> "TARGET SELECTION";
+
+            case 2 -> "COMBAT SETTINGS";
+
+            case 3 -> "WIND BURST III";
+
+            case 4 -> "VISUAL SETTINGS";
+
+            default -> "MACE COMBAT";
         };
 
-        for (Item item : chestplates) {
+        context.drawCenteredTextWithShadow(
 
-            int slot = findItem(player, item);
+            textRenderer,
 
-            if (slot != -1) {
+            title,
 
-                return slot;
-            }
-        }
+            panelX + 202,
 
-        return -1;
-    }
+            panelY + 50,
 
-    private static boolean wearingElytra(
-        ClientPlayerEntity player
-    ) {
-
-        return player.getEquippedStack(
-
-            EquipmentSlot.CHEST
-
-        ).isOf(Items.ELYTRA);
-    }
-
-    private static void swapChest(
-        MinecraftClient mc,
-        ClientPlayerEntity player,
-        int hotbarSlot
-    ) {
-
-        if (hotbarSlot < 0 ||
-            hotbarSlot > 8) {
-
-            return;
-        }
-
-        if (player.currentScreenHandler !=
-            player.playerScreenHandler) {
-
-            return;
-        }
-
-        mc.interactionManager.clickSlot(
-
-            player.playerScreenHandler.syncId,
-
-            6,
-
-            hotbarSlot,
-
-            SlotActionType.SWAP,
-
-            player
+            LIGHT
         );
-    }
 
-    private static void selectSlot(
-        ClientPlayerEntity player,
-        int slot
-    ) {
+        if (tab == 4) {
 
-        if (slot >= 0 && slot < 9) {
+            context.drawCenteredTextWithShadow(
 
-            player.getInventory()
-                .setSelectedSlot(slot);
+                textRenderer,
+
+                "MIDNIGHT PURPLE",
+
+                panelX + 202,
+
+                panelY + 125,
+
+                PURPLE
+            );
+
+            context.drawCenteredTextWithShadow(
+
+                textRenderer,
+
+                "Attack attempts: " +
+                settings.smashCount,
+
+                panelX + 202,
+
+                panelY + 141,
+
+                GRAY
+            );
+
+            context.drawCenteredTextWithShadow(
+
+                textRenderer,
+
+                "Burst detections: " +
+                settings.chainCount,
+
+                panelX + 202,
+
+                panelY + 155,
+
+                GREEN
+            );
+
+            context.drawCenteredTextWithShadow(
+
+                textRenderer,
+
+                "FABRIC 1.21.11",
+
+                panelX + 202,
+
+                panelY + 169,
+
+                GRAY
+            );
         }
+
+        String status =
+
+            "BOT: " + settings.status;
+
+        context.drawTextWithShadow(
+
+            textRenderer,
+
+            textRenderer.trimToWidth(
+                status,
+                190
+            ),
+
+            panelX + 22,
+
+            panelY + 196,
+
+            settings.enabled ? GREEN : GRAY
+        );
     }
 
     // ============================
-    // ROTATION
+    // STATUS INDICATOR
     // ============================
 
-    private static void aimAt(
-        ClientPlayerEntity player,
-        double x,
-        double y,
-        double z,
-        float speed
+    private void drawIndicator(
+
+        DrawContext context,
+
+        double time
+
     ) {
 
-        double dx = x - player.getX();
+        int x = panelX + 10;
 
-        double dy = y - player.getEyeY();
+        int y = panelY + 197;
 
-        double dz = z - player.getZ();
+        int color = settings.enabled
 
-        double horizontal =
+            ? GREEN
 
-            Math.sqrt(dx * dx + dz * dz);
+            : RED;
 
-        float yaw = (float)
+        int alpha = (int) (
 
-            Math.toDegrees(
-
-                Math.atan2(dz, dx)
-
-            ) - 90.0F;
-
-        float pitch = (float)
-
-            -Math.toDegrees(
-
-                Math.atan2(dy, horizontal)
-            );
-
-        float yawDifference =
-
-            MathHelper.wrapDegrees(
-
-                yaw - player.getYaw()
-            );
-
-        float pitchDifference =
-
-            pitch - player.getPitch();
-
-        player.setYaw(
-
-            player.getYaw() +
-
-            MathHelper.clamp(
-
-                yawDifference,
-
-                -speed,
-
-                speed
-            )
+            65 + 40 * Math.sin(time * 3)
         );
 
-        player.setPitch(
+        int glow =
 
-            MathHelper.clamp(
+            (alpha << 24) |
 
-                player.getPitch() +
+            (color & 0x00FFFFFF);
 
-                MathHelper.clamp(
+        context.fill(
 
-                    pitchDifference,
+            x - 2,
+            y - 2,
 
-                    -speed,
+            x + 8,
+            y + 8,
 
-                    speed
-                ),
-
-                -90.0F,
-
-                90.0F
-            )
+            glow
         );
+
+        context.fill(
+
+            x,
+            y,
+
+            x + 6,
+            y + 6,
+
+            color
+        );
+    }
+
+    @Override
+    public boolean shouldPause() {
+
+        return false;
     }
 }
