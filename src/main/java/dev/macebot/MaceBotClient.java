@@ -17,19 +17,56 @@ public class MaceBotClient implements ClientModInitializer {
 
     public static final String MOD_ID = "macebot";
 
+    public static final BotSettings SETTINGS =
+        new BotSettings();
+
     private static KeyBinding menuKey;
 
-    public static final BotSettings SETTINGS =
-            new BotSettings();
+    private static KeyBinding toggleKey;
+
+    private static KeyBinding stopKey;
 
     @Override
     public void onInitializeClient() {
 
         menuKey = KeyBindingHelper.registerKeyBinding(
+
             new KeyBinding(
+
                 "Open Mace PvP Bot",
+
                 InputUtil.Type.KEYSYM,
+
                 GLFW.GLFW_KEY_RIGHT_SHIFT,
+
+                KeyBinding.Category.MISC
+            )
+        );
+
+        toggleKey = KeyBindingHelper.registerKeyBinding(
+
+            new KeyBinding(
+
+                "Toggle Mace Bot",
+
+                InputUtil.Type.KEYSYM,
+
+                GLFW.GLFW_KEY_R,
+
+                KeyBinding.Category.MISC
+            )
+        );
+
+        stopKey = KeyBindingHelper.registerKeyBinding(
+
+            new KeyBinding(
+
+                "Emergency Stop Mace Bot",
+
+                InputUtil.Type.KEYSYM,
+
+                GLFW.GLFW_KEY_X,
+
                 KeyBinding.Category.MISC
             )
         );
@@ -43,13 +80,28 @@ public class MaceBotClient implements ClientModInitializer {
                     client.setScreen(
                         new MaceMenuScreen()
                     );
-
                 }
             }
+
+            while (toggleKey.wasPressed()) {
+
+                if (client.currentScreen == null &&
+                    client.player != null) {
+
+                    CombatManager.toggle();
+                }
+            }
+
+            while (stopKey.wasPressed()) {
+
+                CombatManager.stop();
+            }
+
+            CombatManager.tick(client);
         });
 
         System.out.println(
-            "[MACE PVP BOT] Successfully initialized!"
+            "[MACE PVP BOT] V1.1 Loaded!"
         );
     }
 }
