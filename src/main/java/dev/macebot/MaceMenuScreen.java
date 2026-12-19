@@ -10,10 +10,10 @@ import java.util.Random;
 public class MaceMenuScreen extends Screen {
 
     private final BotSettings settings =
-            MaceBotClient.SETTINGS;
+        MaceBotClient.SETTINGS;
 
     private final long startTime =
-            System.currentTimeMillis();
+        System.currentTimeMillis();
 
     private int tab = 0;
 
@@ -28,7 +28,7 @@ public class MaceMenuScreen extends Screen {
     private static final int GRAY = 0xFFAAA4BC;
     private static final int GREEN = 0xFF4ADE80;
     private static final int RED = 0xFFFF5555;
-    private static final int LIGHT_PURPLE = 0xFFD8B4FE;
+    private static final int LIGHT = 0xFFD8B4FE;
 
     public MaceMenuScreen() {
 
@@ -49,64 +49,55 @@ public class MaceMenuScreen extends Screen {
 
         clearChildren();
 
-        // ============================
         // SIDEBAR
-        // ============================
 
-        addButton(
+        String[] tabs = {
 
-            tab == 0 ? "§dCombat" : "Combat",
+            "Combat",
 
-            panelX + 10,
-            panelY + 50,
-            80,
+            "Targets",
 
-            () -> changeTab(0)
-        );
+            "Settings",
 
-        addButton(
+            "Chain",
 
-            tab == 1 ? "§dTargets" : "Targets",
+            "Visuals"
+        };
 
-            panelX + 10,
-            panelY + 77,
-            80,
+        for (int i = 0; i < tabs.length; i++) {
 
-            () -> changeTab(1)
-        );
+            final int index = i;
 
-        addButton(
+            addButton(
 
-            tab == 2 ? "§dSettings" : "Settings",
+                (tab == i ? "§d" : "§f") +
+                tabs[i],
 
-            panelX + 10,
-            panelY + 104,
-            80,
+                panelX + 10,
 
-            () -> changeTab(2)
-        );
+                panelY + 49 + i * 26,
 
-        addButton(
+                80,
 
-            tab == 3 ? "§dVisuals" : "Visuals",
+                () -> {
 
-            panelX + 10,
-            panelY + 131,
-            80,
+                    tab = index;
 
-            () -> changeTab(3)
-        );
+                    setupButtons();
+                }
+            );
+        }
 
-        // ============================
         // CLOSE BUTTON
-        // ============================
 
         addButton(
 
             "§cClose",
 
             panelX + 220,
+
             panelY + 190,
+
             80,
 
             this::close
@@ -119,7 +110,7 @@ public class MaceMenuScreen extends Screen {
         switch (tab) {
 
             // ============================
-            // COMBAT TAB
+            // COMBAT
             // ============================
 
             case 0 -> {
@@ -129,9 +120,7 @@ public class MaceMenuScreen extends Screen {
                     "Firework Boost: " +
                     state(settings.fireworkBoost),
 
-                    x,
-                    y,
-                    185,
+                    x, y, 185,
 
                     () -> {
 
@@ -147,9 +136,7 @@ public class MaceMenuScreen extends Screen {
                     "Auto Chestplate: " +
                     state(settings.autoChestplate),
 
-                    x,
-                    y + 27,
-                    185,
+                    x, y + 27, 185,
 
                     () -> {
 
@@ -165,9 +152,7 @@ public class MaceMenuScreen extends Screen {
                     "Auto Mace: " +
                     state(settings.autoMace),
 
-                    x,
-                    y + 54,
-                    185,
+                    x, y + 54, 185,
 
                     () -> {
 
@@ -178,36 +163,11 @@ public class MaceMenuScreen extends Screen {
                     }
                 );
 
-                // WORKING START / STOP BUTTON
-
-                addButton(
-
-                    settings.enabled
-                        ? "§c§lSTOP BOT"
-                        : "§a§lSTART BOT",
-
-                    x,
-                    y + 82,
-                    185,
-
-                    () -> {
-
-                        CombatManager.toggle();
-
-                        if (settings.enabled) {
-
-                            close();
-
-                        } else {
-
-                            setupButtons();
-                        }
-                    }
-                );
+                addStartButton(x, y + 81);
             }
 
             // ============================
-            // TARGETS TAB
+            // TARGETS
             // ============================
 
             case 1 -> {
@@ -217,9 +177,7 @@ public class MaceMenuScreen extends Screen {
                     "Target: §d" +
                     settings.targetMode,
 
-                    x,
-                    y,
-                    185,
+                    x, y, 185,
 
                     () -> {
 
@@ -231,13 +189,11 @@ public class MaceMenuScreen extends Screen {
 
                 addButton(
 
-                    "Detection Range: §b" +
+                    "Range: §b" +
                     settings.detectionRange +
                     " blocks",
 
-                    x,
-                    y + 27,
-                    185,
+                    x, y + 27, 185,
 
                     () -> {
 
@@ -249,43 +205,34 @@ public class MaceMenuScreen extends Screen {
 
                 addButton(
 
-                    settings.enabled
-                        ? "§cSTOP BOT"
-                        : "§aSTART BOT",
+                    "Target Lock: " +
+                    state(settings.targetLock),
 
-                    x,
-                    y + 82,
-                    185,
+                    x, y + 54, 185,
 
                     () -> {
 
-                        CombatManager.toggle();
+                        settings.targetLock =
+                            !settings.targetLock;
 
-                        if (settings.enabled) {
-
-                            close();
-
-                        } else {
-
-                            setupButtons();
-                        }
+                        setupButtons();
                     }
                 );
+
+                addStartButton(x, y + 81);
             }
 
             // ============================
-            // SETTINGS TAB
+            // SETTINGS
             // ============================
 
             case 2 -> {
 
                 addButton(
 
-                    "Mode: " + getModeName(),
+                    "Mode: " + modeName(),
 
-                    x,
-                    y,
-                    185,
+                    x, y, 185,
 
                     () -> {
 
@@ -298,12 +245,9 @@ public class MaceMenuScreen extends Screen {
                 addButton(
 
                     "Flight Height: §b" +
-                    settings.flightHeight +
-                    " blocks",
+                    settings.flightHeight,
 
-                    x,
-                    y + 27,
-                    185,
+                    x, y + 27, 185,
 
                     () -> {
 
@@ -319,9 +263,7 @@ public class MaceMenuScreen extends Screen {
                     settings.fireworkDelay +
                     "ms",
 
-                    x,
-                    y + 54,
-                    185,
+                    x, y + 54, 185,
 
                     () -> {
 
@@ -336,9 +278,7 @@ public class MaceMenuScreen extends Screen {
                     "Auto Repeat: " +
                     state(settings.autoRepeat),
 
-                    x,
-                    y + 81,
-                    185,
+                    x, y + 81, 185,
 
                     () -> {
 
@@ -351,19 +291,73 @@ public class MaceMenuScreen extends Screen {
             }
 
             // ============================
-            // VISUALS TAB
+            // WIND BURST CHAIN
             // ============================
 
             case 3 -> {
 
                 addButton(
 
+                    "Wind Burst Chain: " +
+                    state(settings.windBurstChain),
+
+                    x, y, 185,
+
+                    () -> {
+
+                        settings.windBurstChain =
+                            !settings.windBurstChain;
+
+                        setupButtons();
+                    }
+                );
+
+                addButton(
+
+                    "Repeat Delay: " +
+                    repeatName(),
+
+                    x, y + 27, 185,
+
+                    () -> {
+
+                        settings.cycleRepeatDelay();
+
+                        setupButtons();
+                    }
+                );
+
+                addButton(
+
+                    "Auto Repeat: " +
+                    state(settings.autoRepeat),
+
+                    x, y + 54, 185,
+
+                    () -> {
+
+                        settings.autoRepeat =
+                            !settings.autoRepeat;
+
+                        setupButtons();
+                    }
+                );
+
+                addStartButton(x, y + 81);
+            }
+
+            // ============================
+            // VISUALS
+            // ============================
+
+            case 4 -> {
+
+                addButton(
+
                     "Particles: " +
                     state(settings.particles),
 
-                    x,
-                    y,
-                    185,
+                    x, y, 185,
 
                     () -> {
 
@@ -379,9 +373,7 @@ public class MaceMenuScreen extends Screen {
                     "Animation: " +
                     state(settings.animation),
 
-                    x,
-                    y + 27,
-                    185,
+                    x, y + 27, 185,
 
                     () -> {
 
@@ -395,30 +387,39 @@ public class MaceMenuScreen extends Screen {
         }
     }
 
-    // ============================
-    // BUTTON FUNCTIONS
-    // ============================
+    private void addStartButton(
 
-    private void changeTab(int newTab) {
+        int x,
+        int y
 
-        tab = newTab;
+    ) {
 
-        setupButtons();
-    }
+        addButton(
 
-    private String state(boolean enabled) {
+            settings.enabled
 
-        return enabled ? "§aON" : "§cOFF";
-    }
+                ? "§c§lSTOP BOT"
 
-    private String getModeName() {
+                : "§a§lSTART BOT",
 
-        return settings.combatMode ==
-                BotSettings.CombatMode.AGGRESSIVE
+            x,
+            y,
+            185,
 
-                ? "§cAGGRESSIVE"
+            () -> {
 
-                : "§6HIGH DAMAGE";
+                CombatManager.toggle();
+
+                if (settings.enabled) {
+
+                    close();
+
+                } else {
+
+                    setupButtons();
+                }
+            }
+        );
     }
 
     private void addButton(
@@ -438,23 +439,44 @@ public class MaceMenuScreen extends Screen {
                 Text.literal(label),
 
                 button -> action.run()
-            )
 
-            .dimensions(
+            ).dimensions(
 
                 x,
                 y,
                 buttonWidth,
                 20
-            )
 
-            .build()
+            ).build()
         );
     }
 
-    // ============================
-    // CUSTOM BACKGROUND
-    // ============================
+    private String state(boolean enabled) {
+
+        return enabled ? "§aON" : "§cOFF";
+    }
+
+    private String modeName() {
+
+        return settings.combatMode ==
+            BotSettings.CombatMode.AGGRESSIVE
+
+            ? "§cAGGRESSIVE"
+
+            : "§6HIGH DAMAGE";
+    }
+
+    private String repeatName() {
+
+        if (settings.repeatDelay == 0) {
+
+            return "§a0ms INSTANT";
+        }
+
+        return "§e" +
+            settings.repeatDelay +
+            "ms";
+    }
 
     @Override
     public void renderBackground(
@@ -465,13 +487,7 @@ public class MaceMenuScreen extends Screen {
         float delta
 
     ) {
-
-        // Disable default background.
     }
-
-    // ============================
-    // MAIN RENDER
-    // ============================
 
     @Override
     public void render(
@@ -490,7 +506,7 @@ public class MaceMenuScreen extends Screen {
 
             : 0.0;
 
-        drawMovingBackground(context, time);
+        drawBackgroundAnimation(context, time);
 
         if (settings.particles) {
 
@@ -509,31 +525,29 @@ public class MaceMenuScreen extends Screen {
 
         drawLabels(context);
 
-        drawStatusIndicator(context, time);
+        drawIndicator(context, time);
     }
 
     // ============================
-    // MOVING PREMIUM BACKGROUND
+    // ANIMATED BACKGROUND
     // ============================
 
-    private void drawMovingBackground(
+    private void drawBackgroundAnimation(
 
         DrawContext context,
+
         double time
 
     ) {
 
         context.fill(
 
-            0,
-            0,
-            width,
-            height,
+            0, 0,
+
+            width, height,
 
             0xFF070510
         );
-
-        // Animated gradient
 
         for (int y = 0; y < height; y += 3) {
 
@@ -547,35 +561,27 @@ public class MaceMenuScreen extends Screen {
                 y * 0.018 + time * 0.5
             );
 
-            int red = (int) (
+            int r = (int) (17 + wave * 6);
 
-                17 + wave * 6
-            );
+            int g = (int) (8 + wave2 * 3);
 
-            int green = (int) (
-
-                8 + wave2 * 3
-            );
-
-            int blue = (int) (
-
-                36 + wave * 13
-            );
+            int b = (int) (36 + wave * 13);
 
             int color =
 
                 0xFF000000 |
 
-                (red << 16) |
+                (r << 16) |
 
-                (green << 8) |
+                (g << 8) |
 
-                blue;
+                b;
 
             context.fill(
 
                 0,
                 y,
+
                 width,
                 Math.min(y + 3, height),
 
@@ -583,7 +589,7 @@ public class MaceMenuScreen extends Screen {
             );
         }
 
-        // Moving purple glow clouds
+        // Moving purple glow
 
         for (int i = 0; i < 6; i++) {
 
@@ -591,22 +597,18 @@ public class MaceMenuScreen extends Screen {
 
                 width * 0.5 +
 
-                Math.sin(
+                Math.sin(time * 0.35 + i)
 
-                    time * 0.35 + i
-
-                ) * width * 0.42
+                * width * 0.42
             );
 
             int centerY = (int) (
 
                 height * 0.5 +
 
-                Math.cos(
+                Math.cos(time * 0.25 + i)
 
-                    time * 0.25 + i
-
-                ) * height * 0.42
+                * height * 0.42
             );
 
             for (int r = 100; r > 0; r -= 10) {
@@ -624,7 +626,7 @@ public class MaceMenuScreen extends Screen {
             }
         }
 
-        // Moving background lines
+        // Animated background lines
 
         for (int i = 0; i < 12; i++) {
 
@@ -639,6 +641,7 @@ public class MaceMenuScreen extends Screen {
 
                 0,
                 lineY,
+
                 width,
                 lineY + 1,
 
@@ -648,25 +651,31 @@ public class MaceMenuScreen extends Screen {
     }
 
     // ============================
-    // FLOATING PARTICLES
+    // PARTICLES
     // ============================
 
     private void drawParticles(
 
         DrawContext context,
+
         double time
 
     ) {
+
+        if (height <= 0 || width <= 0) {
+
+            return;
+        }
 
         Random random = new Random(7421);
 
         for (int i = 0; i < 110; i++) {
 
-            double startX =
+            double sx =
 
                 random.nextDouble() * width;
 
-            double startY =
+            double sy =
 
                 random.nextDouble() * height;
 
@@ -676,38 +685,29 @@ public class MaceMenuScreen extends Screen {
 
             int x = (int) (
 
-                startX +
+                sx +
 
-                Math.sin(
-
-                    time * 0.5 + i
-
-                ) * 14
+                Math.sin(time * 0.5 + i) * 14
             );
 
-            double particleY =
-
-                startY - time * speed;
+            double py = sy - time * speed;
 
             int y = (int) (
 
-                (particleY % height + height)
+                (py % height + height)
 
                 % height
             );
 
-            int size = random.nextBoolean()
+            int size =
 
-                ? 1 : 2;
+                random.nextBoolean() ? 1 : 2;
 
             int alpha = (int) (
 
                 110 +
 
-                70 * Math.sin(
-
-                    time * 1.5 + i
-                )
+                70 * Math.sin(time * 1.5 + i)
             );
 
             int color =
@@ -727,8 +727,6 @@ public class MaceMenuScreen extends Screen {
                 color
             );
 
-            // Larger particle glow
-
             if (size == 2) {
 
                 context.fill(
@@ -746,12 +744,13 @@ public class MaceMenuScreen extends Screen {
     }
 
     // ============================
-    // MAIN PREMIUM PANEL
+    // PREMIUM PANEL
     // ============================
 
     private void drawPanel(
 
         DrawContext context,
+
         double time
 
     ) {
@@ -777,7 +776,7 @@ public class MaceMenuScreen extends Screen {
             0x88000000
         );
 
-        // Purple outer glow
+        // Glow
 
         for (int i = 12; i > 0; i--) {
 
@@ -798,15 +797,13 @@ public class MaceMenuScreen extends Screen {
             165 + 55 * Math.sin(time * 2)
         );
 
-        int borderColor =
+        int border =
 
             0xFF000000 |
 
             (pulse << 16) |
 
             0x000052F7;
-
-        // Animated glowing border
 
         context.fill(
 
@@ -816,18 +813,16 @@ public class MaceMenuScreen extends Screen {
             x + w + 1,
             y + h + 1,
 
-            borderColor
+            border
         );
 
-        // Main body
+        // Main panel
 
         context.fill(
 
-            x,
-            y,
+            x, y,
 
-            x + w,
-            y + h,
+            x + w, y + h,
 
             0xFF100D1B
         );
@@ -845,8 +840,6 @@ public class MaceMenuScreen extends Screen {
             0xFF1D1530
         );
 
-        // Header accent line
-
         context.fill(
 
             x,
@@ -858,36 +851,36 @@ public class MaceMenuScreen extends Screen {
             0xFF7C3AED
         );
 
-        // Animated header shine
+        // Moving header shine
 
-        int shineX = (int) (
+        int shine = (int) (
 
             (time * 55) % (w + 35)
         );
 
-        int shineStart =
+        int left =
 
-            Math.max(x, x + shineX - 35);
+            Math.max(x, x + shine - 35);
 
-        int shineEnd =
+        int right =
 
-            Math.min(x + w, x + shineX);
+            Math.min(x + w, x + shine);
 
-        if (shineEnd > shineStart) {
+        if (right > left) {
 
             context.fill(
 
-                shineStart,
+                left,
                 y + 38,
 
-                shineEnd,
+                right,
                 y + 39,
 
                 0xFFF0ABFC
             );
         }
 
-        // Sidebar background
+        // Sidebar
 
         context.fill(
 
@@ -900,7 +893,7 @@ public class MaceMenuScreen extends Screen {
             0xFF171323
         );
 
-        // Content background
+        // Content area
 
         context.fill(
 
@@ -913,7 +906,7 @@ public class MaceMenuScreen extends Screen {
             0xFF151120
         );
 
-        // Sidebar divider
+        // Divider
 
         context.fill(
 
@@ -926,11 +919,11 @@ public class MaceMenuScreen extends Screen {
             0xFF382551
         );
 
-        // Selected tab glow
+        // Selected tab highlight
 
         int activeY =
 
-            y + 50 + tab * 27;
+            y + 49 + tab * 26;
 
         context.fill(
 
@@ -954,7 +947,7 @@ public class MaceMenuScreen extends Screen {
             PURPLE
         );
 
-        // Footer separator
+        // Footer
 
         context.fill(
 
@@ -969,7 +962,9 @@ public class MaceMenuScreen extends Screen {
 
         // Start button glow
 
-        if (tab == 0 || tab == 1) {
+        if (tab == 0 ||
+            tab == 1 ||
+            tab == 3) {
 
             int glowColor = settings.enabled
 
@@ -980,10 +975,10 @@ public class MaceMenuScreen extends Screen {
             context.fill(
 
                 x + 108,
-                y + 146,
+                y + 145,
 
                 x + 297,
-                y + 170,
+                y + 169,
 
                 glowColor
             );
@@ -991,7 +986,7 @@ public class MaceMenuScreen extends Screen {
     }
 
     // ============================
-    // TEXT AND LABELS
+    // TEXT
     // ============================
 
     private void drawLabels(
@@ -1003,8 +998,6 @@ public class MaceMenuScreen extends Screen {
         int centerX =
 
             panelX + PANEL_WIDTH / 2;
-
-        // Main title
 
         context.drawCenteredTextWithShadow(
 
@@ -1019,13 +1012,11 @@ public class MaceMenuScreen extends Screen {
             WHITE
         );
 
-        // Version
-
         context.drawCenteredTextWithShadow(
 
             textRenderer,
 
-            "PREMIUM  |  v1.1",
+            "PREMIUM  |  v1.2",
 
             centerX,
 
@@ -1034,15 +1025,15 @@ public class MaceMenuScreen extends Screen {
             PURPLE
         );
 
-        // Current tab title
-
         String title = switch (tab) {
 
             case 1 -> "TARGET SELECTION";
 
             case 2 -> "COMBAT SETTINGS";
 
-            case 3 -> "VISUAL SETTINGS";
+            case 3 -> "WIND BURST III";
+
+            case 4 -> "VISUAL SETTINGS";
 
             default -> "MACE COMBAT";
         };
@@ -1057,68 +1048,20 @@ public class MaceMenuScreen extends Screen {
 
             panelY + 50,
 
-            LIGHT_PURPLE
+            LIGHT
         );
 
-        // Sidebar information
-
-        context.drawCenteredTextWithShadow(
-
-            textRenderer,
-
-            "§8FABRIC",
-
-            panelX + 50,
-
-            panelY + 158,
-
-            GRAY
-        );
-
-        context.drawCenteredTextWithShadow(
-
-            textRenderer,
-
-            "1.21.11",
-
-            panelX + 50,
-
-            panelY + 169,
-
-            PURPLE
-        );
-
-        // Target tab information
-
-        if (tab == 1) {
+        if (tab == 4) {
 
             context.drawCenteredTextWithShadow(
 
                 textRenderer,
 
-                "Click to change target type",
+                "MIDNIGHT PURPLE",
 
                 panelX + 202,
 
                 panelY + 125,
-
-                GRAY
-            );
-        }
-
-        // Visuals information
-
-        if (tab == 3) {
-
-            context.drawCenteredTextWithShadow(
-
-                textRenderer,
-
-                "§dMIDNIGHT PURPLE",
-
-                panelX + 202,
-
-                panelY + 130,
 
                 PURPLE
             );
@@ -1127,11 +1070,12 @@ public class MaceMenuScreen extends Screen {
 
                 textRenderer,
 
-                "Premium Animated Theme",
+                "Attack attempts: " +
+                settings.smashCount,
 
                 panelX + 202,
 
-                panelY + 145,
+                panelY + 141,
 
                 GRAY
             );
@@ -1140,36 +1084,42 @@ public class MaceMenuScreen extends Screen {
 
                 textRenderer,
 
-                "MACE PVP BOT v1.1",
+                "Burst detections: " +
+                settings.chainCount,
 
                 panelX + 202,
 
-                panelY + 160,
+                panelY + 155,
 
-                LIGHT_PURPLE
+                GREEN
+            );
+
+            context.drawCenteredTextWithShadow(
+
+                textRenderer,
+
+                "FABRIC 1.21.11",
+
+                panelX + 202,
+
+                panelY + 169,
+
+                GRAY
             );
         }
 
-        // Live bot status
-
-        String statusText =
+        String status =
 
             "BOT: " + settings.status;
-
-        String visibleStatus =
-
-            textRenderer.trimToWidth(
-
-                statusText,
-
-                190
-            );
 
         context.drawTextWithShadow(
 
             textRenderer,
 
-            visibleStatus,
+            textRenderer.trimToWidth(
+                status,
+                190
+            ),
 
             panelX + 22,
 
@@ -1180,12 +1130,13 @@ public class MaceMenuScreen extends Screen {
     }
 
     // ============================
-    // ANIMATED STATUS INDICATOR
+    // STATUS INDICATOR
     // ============================
 
-    private void drawStatusIndicator(
+    private void drawIndicator(
 
         DrawContext context,
+
         double time
 
     ) {
@@ -1233,10 +1184,6 @@ public class MaceMenuScreen extends Screen {
             color
         );
     }
-
-    // ============================
-    // DO NOT PAUSE MINECRAFT
-    // ============================
 
     @Override
     public boolean shouldPause() {
