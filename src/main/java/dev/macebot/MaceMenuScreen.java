@@ -128,19 +128,30 @@ public class MaceMenuScreen extends Screen {
                 );
 
                 ButtonWidget startButton =
-                    ButtonWidget.builder(
-                        Text.literal("START BOT"),
-                        button -> {}
-                    )
-                    .dimensions(
-                        x, y + 82, 185, 20
-                    )
-                    .build();
+                    addButton(
 
-                startButton.active = false;
+    settings.enabled
+        ? "§cSTOP BOT"
+        : "§aSTART BOT",
 
-                addDrawableChild(startButton);
-            }
+    x,
+    y + 82,
+    185,
+
+    () -> {
+
+        CombatManager.toggle();
+
+        if (settings.enabled) {
+
+            close();
+
+        } else {
+
+            setupButtons();
+        }
+    }
+);            }
 
             case 1 -> {
 
