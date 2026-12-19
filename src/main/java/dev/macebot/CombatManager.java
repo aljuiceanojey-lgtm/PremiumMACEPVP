@@ -17,6 +17,7 @@ import net.minecraft.network.packet.c2s.play
 import net.minecraft.screen.slot.SlotActionType;
 
 import net.minecraft.text.Text;
+
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.MathHelper;
 
@@ -31,9 +32,11 @@ public class CombatManager {
 
     private static int timer = 0;
     private static int cooldown = 0;
-    private static int flightTicks = 0;
 
     private static long lastFirework = 0;
+    private static long lastAttack = 0;
+
+    private static boolean chainActive = false;
 
     private enum Stage {
 
@@ -43,16 +46,26 @@ public class CombatManager {
         CLIMB,
         DIVE,
         STRIKE,
+        CHECK_BURST,
+        BURST_ASCENT,
+        BURST_DESCENT,
         RECOVER
     }
 
     private static Stage stage = Stage.SEARCH;
 
+    // ============================
+    // START AND STOP
+    // ============================
+
     public static void toggle() {
 
         if (settings.enabled) {
+
             stop();
+
         } else {
+
             start();
         }
     }
@@ -63,15 +76,22 @@ public class CombatManager {
 
         settings.status = "SEARCHING";
 
+        settings.smashCount = 0;
+        settings.chainCount = 0;
+
         target = null;
+
         timer = 0;
         cooldown = 0;
-        flightTicks = 0;
+
+        lastAttack = 0;
         lastFirework = 0;
+
+        chainActive = false;
 
         stage = Stage.SEARCH;
 
-        message("Bot enabled");
+        message("§aBot enabled!");
     }
 
     public static void stop() {
@@ -81,13 +101,15 @@ public class CombatManager {
         settings.status = "STOPPED";
 
         target = null;
+
         timer = 0;
         cooldown = 0;
-        flightTicks = 0;
+
+        chainActive = false;
 
         stage = Stage.SEARCH;
 
-        message("Bot stopped");
+        message("§cBot stopped!");
     }
 
     private static void fail(String reason) {
@@ -96,7 +118,7 @@ public class CombatManager {
 
         settings.status = reason;
 
-        message(reason);
+        message("§c" + reason);
     }
 
     private static void message(String text) {
@@ -107,80 +129,13 @@ public class CombatManager {
         if (mc.player != null) {
 
             mc.player.sendMessage(
+
                 Text.literal(
                     "§5[MACE BOT] §f" + text
                 ),
+
                 false
             );
-        }
-    }
-
-    public static void tick(MinecraftClient mc) {
-
-        if (!settings.enabled) {
-            return;
-        }
-
-        if (mc.player == null ||
-            mc.world == null ||
-            mc.interactionManager == null) {
-
-            stop();
-            return;
-        }
-
-        ClientPlayerEntity player = mc.player;
-
-        if (!player.isAlive()) {
-
-            fail("Player died");
-            return;
-        }
-
-        if (player.getHealth() <= 6.0F) {
-
-            fail("Low health");
-            return;
-        }
-
-        if (mc.currentScreen != null) {
-            return;
-        }
-
-        if (cooldown > 0) {
-
-            cooldown--;
-            return;
-        }
-
-        if (target != null &&
-            (!target.isAlive() ||
-             target.isRemoved())) {
-
-            target = null;
-
-            stage = Stage.RECOVER;
-
-            timer = 0;
-        }
-
-        timer++;
-
-        switch (stage) {
-
-            case SEARCH -> search(mc, player);
-
-            case PREPARE -> prepare(mc, player);
-
-            case TAKEOFF -> takeoff(mc, player);
-
-            case CLIMB -> climb(mc, player);
-
-            case DIVE -> dive(mc, player);
-
-            case STRIKE -> strike(mc, player);
-
-            case RECOVER -> recover(mc, player);
         }
     }
 
@@ -191,6 +146,108 @@ public class CombatManager {
         timer = 0;
     }
 
+    // ============================
+    // MAIN GAME TICK
+    // ============================
+
+    public static void tick(MinecraftClient mc) {
+
+        if (!settings.enabled) {
+
+            return;
+        }
+
+        if (mc.player == null ||
+            mc.world == null ||
+            mc.interactionManager == null) {
+
+            stop();
+
+            return;
+        }
+
+        ClientPlayerEntity player = mc.player;
+
+        if (!player.isAlive()) {
+
+            fail("Player died");
+
+            return;
+        }
+
+        if (player.getHealth() <= 6.0F) {
+
+            fail("Low health");
+
+            return;
+        }
+
+        if (mc.currentScreen != null) {
+
+            return;
+        }
+
+        if (cooldown > 0) {
+
+            cooldown--;
+
+            return;
+        }
+
+        if (target != null &&
+            (!target.isAlive() ||
+             target.isRemoved() ||
+             target.isSpectator() ||
+             target.getWorld() != mc.world ||
+             !allowedTarget(player, target))) {
+
+            target = null;
+
+            chainActive = false;
+
+            changeStage(Stage.RECOVER);
+        }
+
+        timer++;
+
+        switch (stage) {
+
+            case SEARCH ->
+                search(mc, player);
+
+            case PREPARE ->
+                prepare(mc, player);
+
+            case TAKEOFF ->
+                takeoff(mc, player);
+
+            case CLIMB ->
+                climb(mc, player);
+
+            case DIVE ->
+                dive(mc, player);
+
+            case STRIKE ->
+                strike(mc, player);
+
+            case CHECK_BURST ->
+                checkBurst(mc, player);
+
+            case BURST_ASCENT ->
+                burstAscent(mc, player);
+
+            case BURST_DESCENT ->
+                burstDescent(mc, player);
+
+            case RECOVER ->
+                recover(mc, player);
+        }
+    }
+
+    // ============================
+    // TARGET DETECTION
+    // ============================
+
     private static void search(
         MinecraftClient mc,
         ClientPlayerEntity player
@@ -199,30 +256,17 @@ public class CombatManager {
         settings.status = "SEARCHING";
 
         if (!player.isOnGround()) {
+
             return;
         }
 
-        target = mc.world.getEntitiesByClass(
-            LivingEntity.class,
-
-            player.getBoundingBox().expand(
-                settings.detectionRange
-            ),
-
-            entity -> validTarget(player, entity)
-
-        ).stream().min(
-
-            Comparator.comparingDouble(
-                entity -> player.squaredDistanceTo(entity)
-            )
-
-        ).orElse(null);
+        target = findNearestTarget(mc, player);
 
         if (target != null) {
 
             message(
-                "Target: " +
+
+                "§dTarget: §f" +
                 target.getName().getString()
             );
 
@@ -230,7 +274,36 @@ public class CombatManager {
         }
     }
 
-    private static boolean validTarget(
+    private static LivingEntity findNearestTarget(
+        MinecraftClient mc,
+        ClientPlayerEntity player
+    ) {
+
+        return mc.world.getEntitiesByClass(
+
+            LivingEntity.class,
+
+            player.getBoundingBox().expand(
+                settings.detectionRange
+            ),
+
+            entity ->
+                allowedTarget(player, entity) &&
+                player.distanceTo(entity)
+                    <= settings.detectionRange
+
+        ).stream().min(
+
+            Comparator.comparingDouble(
+
+                entity ->
+                    player.squaredDistanceTo(entity)
+            )
+
+        ).orElse(null);
+    }
+
+    private static boolean allowedTarget(
         ClientPlayerEntity player,
         LivingEntity entity
     ) {
@@ -240,12 +313,6 @@ public class CombatManager {
             entity.isRemoved() ||
             entity.isSpectator() ||
             entity.isInvisible()) {
-
-            return false;
-        }
-
-        if (player.distanceTo(entity) >
-            settings.detectionRange) {
 
             return false;
         }
@@ -273,6 +340,10 @@ public class CombatManager {
         };
     }
 
+    // ============================
+    // EQUIPMENT PREPARATION
+    // ============================
+
     private static void prepare(
         MinecraftClient mc,
         ClientPlayerEntity player
@@ -283,22 +354,31 @@ public class CombatManager {
         if (target == null) {
 
             changeStage(Stage.SEARCH);
+
             return;
         }
 
         if (findItem(player, Items.MACE) == -1) {
 
-            fail("Mace missing from hotbar");
+            fail("Mace missing");
+
             return;
         }
 
-        if (settings.fireworkBoost &&
-            findItem(
-                player,
-                Items.FIREWORK_ROCKET
-            ) == -1) {
+        if (!settings.fireworkBoost) {
 
-            fail("No fireworks in hotbar");
+            fail("Enable Fireworks");
+
+            return;
+        }
+
+        if (findItem(
+            player,
+            Items.FIREWORK_ROCKET
+        ) == -1) {
+
+            fail("No fireworks");
+
             return;
         }
 
@@ -311,7 +391,8 @@ public class CombatManager {
 
             if (slot == -1) {
 
-                fail("No Elytra in hotbar");
+                fail("No Elytra");
+
                 return;
             }
 
@@ -325,20 +406,19 @@ public class CombatManager {
         if (settings.autoChestplate &&
             findChestplate(player) == -1) {
 
-            fail("No chestplate in hotbar");
+            fail("No chestplate");
+
             return;
         }
 
-        if (!settings.fireworkBoost) {
-
-            fail("Enable Firework Boost");
-            return;
-        }
-
-        flightTicks = 0;
+        chainActive = false;
 
         changeStage(Stage.TAKEOFF);
     }
+
+    // ============================
+    // ELYTRA TAKEOFF
+    // ============================
 
     private static void takeoff(
         MinecraftClient mc,
@@ -350,34 +430,41 @@ public class CombatManager {
         if (target == null) {
 
             changeStage(Stage.RECOVER);
+
             return;
         }
 
         aimAt(
+
             player,
+
             target.getX(),
             player.getEyeY(),
             target.getZ(),
+
             30.0F
         );
 
         player.setPitch(-30.0F);
 
-        if (player.isOnGround()) {
+        if (player.isGliding()) {
 
-            player.jump();
-
-            if (timer > 60) {
-
-                fail("Takeoff failed");
-            }
+            changeStage(Stage.CLIMB);
 
             return;
         }
 
-        if (player.isGliding()) {
+        if (timer > 60) {
 
-            changeStage(Stage.CLIMB);
+            fail("Takeoff failed");
+
+            return;
+        }
+
+        if (player.isOnGround()) {
+
+            player.jump();
+
             return;
         }
 
@@ -387,6 +474,7 @@ public class CombatManager {
             player.networkHandler.sendPacket(
 
                 new ClientCommandC2SPacket(
+
                     player,
 
                     ClientCommandC2SPacket
@@ -394,12 +482,11 @@ public class CombatManager {
                 )
             );
         }
-
-        if (timer > 60) {
-
-            fail("Could not open Elytra");
-        }
     }
+
+    // ============================
+    // FIREWORK CLIMB
+    // ============================
 
     private static void climb(
         MinecraftClient mc,
@@ -408,11 +495,17 @@ public class CombatManager {
 
         settings.status = "BOOSTING";
 
-        flightTicks++;
-
         if (target == null) {
 
             changeStage(Stage.RECOVER);
+
+            return;
+        }
+
+        if (timer > 120) {
+
+            fail("Flight timeout");
+
             return;
         }
 
@@ -427,29 +520,35 @@ public class CombatManager {
         }
 
         double height =
+
             player.getY() - target.getY();
 
         if (height >= settings.flightHeight) {
 
             changeStage(Stage.DIVE);
+
             return;
         }
 
         aimAt(
+
             player,
+
             target.getX(),
             player.getEyeY(),
             target.getZ(),
+
             25.0F
         );
 
         player.setPitch(
 
             settings.combatMode ==
-            BotSettings.CombatMode.AGGRESSIVE
+                BotSettings.CombatMode.AGGRESSIVE
 
-            ? -55.0F
-            : -70.0F
+                ? -55.0F
+
+                : -70.0F
         );
 
         long now = System.currentTimeMillis();
@@ -458,31 +557,35 @@ public class CombatManager {
             settings.fireworkDelay) {
 
             int rocketSlot = findItem(
+
                 player,
+
                 Items.FIREWORK_ROCKET
             );
 
             if (rocketSlot == -1) {
 
                 fail("Out of fireworks");
+
                 return;
             }
 
             selectSlot(player, rocketSlot);
 
             mc.interactionManager.interactItem(
+
                 player,
+
                 Hand.MAIN_HAND
             );
 
             lastFirework = now;
         }
-
-        if (flightTicks > 120) {
-
-            fail("Flight timeout");
-        }
     }
+
+    // ============================
+    // INITIAL ELYTRA DIVE
+    // ============================
 
     private static void dive(
         MinecraftClient mc,
@@ -494,34 +597,23 @@ public class CombatManager {
         if (target == null) {
 
             changeStage(Stage.RECOVER);
+
             return;
         }
 
-        double targetX =
-            target.getX() +
-            target.getVelocity().x * 2.0;
-
-        double targetZ =
-            target.getZ() +
-            target.getVelocity().z * 2.0;
-
-        aimAt(
-            player,
-            targetX,
-            target.getY() + 0.8,
-            targetZ,
-            35.0F
-        );
+        trackTarget(player, 40.0F);
 
         double distance =
+
             player.distanceTo(target);
 
         double height =
+
             player.getY() - target.getY();
 
         if (settings.autoChestplate &&
             distance < 9.0 &&
-            height > 3.0 &&
+            height > 2.0 &&
             player.getVelocity().y < 0 &&
             wearingElytra(player)) {
 
@@ -531,6 +623,7 @@ public class CombatManager {
             if (chestSlot != -1) {
 
                 swapChest(
+
                     mc,
                     player,
                     chestSlot
@@ -539,28 +632,22 @@ public class CombatManager {
         }
 
         if (settings.autoMace &&
-            distance < 10.0) {
+            distance < 11.0) {
 
-            int maceSlot = findItem(
-                player,
-                Items.MACE
-            );
-
-            if (maceSlot != -1) {
-
-                selectSlot(player, maceSlot);
-            }
+            equipMace(player);
         }
 
-        if (distance < 4.5) {
+        if (distance < 5.0) {
 
             changeStage(Stage.STRIKE);
+
             return;
         }
 
         if (player.isOnGround()) {
 
             changeStage(Stage.RECOVER);
+
             return;
         }
 
@@ -569,6 +656,10 @@ public class CombatManager {
             fail("Dive timeout");
         }
     }
+
+    // ============================
+    // MACE SMASH
+    // ============================
 
     private static void strike(
         MinecraftClient mc,
@@ -580,66 +671,266 @@ public class CombatManager {
         if (target == null) {
 
             changeStage(Stage.RECOVER);
+
             return;
         }
 
-        aimAt(
-            player,
-            target.getX(),
-            target.getY() + 0.9,
-            target.getZ(),
-            55.0F
-        );
+        trackTarget(player, 60.0F);
 
         if (settings.autoMace) {
 
-            int maceSlot = findItem(
-                player,
-                Items.MACE
-            );
-
-            if (maceSlot != -1) {
-
-                selectSlot(player, maceSlot);
-            }
+            equipMace(player);
         }
 
-        boolean holdingMace =
-            player.getMainHandStack()
-                .isOf(Items.MACE);
-
-        boolean falling =
-            player.getVelocity().y < 0;
-
-        if (player.distanceTo(target) <= 2.9F &&
-            holdingMace &&
-            falling &&
-            !player.isGliding() &&
-            player.fallDistance > 1.5F &&
-            player.canSee(target)) {
-
-            mc.interactionManager.attackEntity(
-                player,
-                target
-            );
-
-            player.swingHand(Hand.MAIN_HAND);
-
-            settings.status = "ATTACKED";
-
-            cooldown = 5;
-
-            changeStage(Stage.RECOVER);
+        if (tryAttack(mc, player)) {
 
             return;
         }
 
         if (player.isOnGround() ||
-            timer > 30) {
+            timer > 40) {
 
             changeStage(Stage.RECOVER);
         }
     }
+
+    private static boolean tryAttack(
+        MinecraftClient mc,
+        ClientPlayerEntity player
+    ) {
+
+        if (target == null ||
+            !target.isAlive()) {
+
+            return false;
+        }
+
+        if (!player.getMainHandStack()
+            .isOf(Items.MACE)) {
+
+            return false;
+        }
+
+        if (player.isGliding() ||
+            player.isOnGround()) {
+
+            return false;
+        }
+
+        if (player.getVelocity().y >= 0) {
+
+            return false;
+        }
+
+        if (player.fallDistance <= 1.5F) {
+
+            return false;
+        }
+
+        if (player.distanceTo(target) > 2.9F) {
+
+            return false;
+        }
+
+        if (!player.canSee(target)) {
+
+            return false;
+        }
+
+        long now = System.currentTimeMillis();
+
+        if (now - lastAttack <
+            settings.repeatDelay) {
+
+            return false;
+        }
+
+        mc.interactionManager.attackEntity(
+
+            player,
+
+            target
+        );
+
+        player.swingHand(Hand.MAIN_HAND);
+
+        lastAttack = now;
+
+        settings.smashCount++;
+
+        settings.status = "ATTACK SENT";
+
+        changeStage(Stage.CHECK_BURST);
+
+        return true;
+    }
+
+    // ============================
+    // WIND BURST DETECTION
+    // ============================
+
+    private static void checkBurst(
+        MinecraftClient mc,
+        ClientPlayerEntity player
+    ) {
+
+        settings.status = "CHECKING BURST";
+
+        if (!settings.autoRepeat) {
+
+            stop();
+
+            return;
+        }
+
+        if (!settings.windBurstChain ||
+            target == null) {
+
+            changeStage(Stage.RECOVER);
+
+            return;
+        }
+
+        // Detect upward motion after attack.
+        // This is a velocity heuristic.
+
+        if (player.getVelocity().y > 0.30 &&
+            !player.isGliding()) {
+
+            chainActive = true;
+
+            settings.chainCount++;
+
+            settings.status = "WIND BURST";
+
+            changeStage(Stage.BURST_ASCENT);
+
+            return;
+        }
+
+        if (timer > 12) {
+
+            chainActive = false;
+
+            changeStage(Stage.RECOVER);
+        }
+    }
+
+    // ============================
+    // WIND BURST ASCENT
+    // NO ELYTRA
+    // NO FIREWORKS
+    // ============================
+
+    private static void burstAscent(
+        MinecraftClient mc,
+        ClientPlayerEntity player
+    ) {
+
+        settings.status = "BURST UP";
+
+        if (target == null ||
+            !settings.windBurstChain) {
+
+            changeStage(Stage.RECOVER);
+
+            return;
+        }
+
+        if (settings.autoMace) {
+
+            equipMace(player);
+        }
+
+        if (!settings.targetLock) {
+
+            LivingEntity nearest =
+
+                findNearestTarget(mc, player);
+
+            if (nearest != null) {
+
+                target = nearest;
+            }
+        }
+
+        trackTarget(player, 65.0F);
+
+        if (player.isOnGround()) {
+
+            changeStage(Stage.RECOVER);
+
+            return;
+        }
+
+        // Begin the next descent immediately
+        // when natural upward motion ends.
+
+        if (player.getVelocity().y <= 0.0) {
+
+            changeStage(Stage.BURST_DESCENT);
+
+            return;
+        }
+
+        if (timer > 100) {
+
+            changeStage(Stage.RECOVER);
+        }
+    }
+
+    // ============================
+    // WIND BURST DESCENT
+    // NO ELYTRA
+    // NO FIREWORKS
+    // ============================
+
+    private static void burstDescent(
+        MinecraftClient mc,
+        ClientPlayerEntity player
+    ) {
+
+        settings.status = "CHAIN DIVE";
+
+        if (target == null) {
+
+            changeStage(Stage.RECOVER);
+
+            return;
+        }
+
+        if (settings.autoMace) {
+
+            equipMace(player);
+        }
+
+        trackTarget(player, 75.0F);
+
+        if (tryAttack(mc, player)) {
+
+            return;
+        }
+
+        if (player.isOnGround()) {
+
+            chainActive = false;
+
+            changeStage(Stage.RECOVER);
+
+            return;
+        }
+
+        if (timer > 120) {
+
+            chainActive = false;
+
+            changeStage(Stage.RECOVER);
+        }
+    }
+
+    // ============================
+    // RECOVERY AFTER A MISS
+    // ============================
 
     private static void recover(
         MinecraftClient mc,
@@ -647,6 +938,15 @@ public class CombatManager {
     ) {
 
         settings.status = "RECOVERING";
+
+        chainActive = false;
+
+        if (!settings.autoRepeat) {
+
+            stop();
+
+            return;
+        }
 
         if (!player.isOnGround()) {
 
@@ -658,22 +958,101 @@ public class CombatManager {
             return;
         }
 
-        if (!settings.autoRepeat) {
+        long elapsed =
 
-            stop();
+            System.currentTimeMillis() -
+            lastAttack;
+
+        if (elapsed < settings.repeatDelay) {
+
             return;
         }
 
-        target = null;
+        if (settings.targetLock &&
+            target != null &&
+            allowedTarget(player, target) &&
+            player.distanceTo(target)
+                <= settings.detectionRange) {
 
-        cooldown =
-            settings.combatMode ==
-            BotSettings.CombatMode.AGGRESSIVE
+            changeStage(Stage.PREPARE);
 
-            ? 8
-            : 18;
+        } else {
 
-        changeStage(Stage.SEARCH);
+            target = null;
+
+            changeStage(Stage.SEARCH);
+        }
+    }
+
+    // ============================
+    // TARGET TRACKING
+    // ============================
+
+    private static void trackTarget(
+        ClientPlayerEntity player,
+        float rotationSpeed
+    ) {
+
+        if (target == null) {
+
+            return;
+        }
+
+        double prediction =
+
+            chainActive ? 1.0 : 2.0;
+
+        double targetX =
+
+            target.getX() +
+
+            target.getVelocity().x *
+            prediction;
+
+        double targetZ =
+
+            target.getZ() +
+
+            target.getVelocity().z *
+            prediction;
+
+        double targetY =
+
+            target.getY() +
+
+            target.getHeight() * 0.55;
+
+        aimAt(
+
+            player,
+
+            targetX,
+            targetY,
+            targetZ,
+
+            rotationSpeed
+        );
+    }
+
+    // ============================
+    // INVENTORY FUNCTIONS
+    // ============================
+
+    private static void equipMace(
+        ClientPlayerEntity player
+    ) {
+
+        int slot = findItem(
+
+            player,
+
+            Items.MACE
+        );
+
+        if (slot != -1) {
+
+            selectSlot(player, slot);
+        }
     }
 
     private static int findItem(
@@ -713,6 +1092,7 @@ public class CombatManager {
             int slot = findItem(player, item);
 
             if (slot != -1) {
+
                 return slot;
             }
         }
@@ -725,7 +1105,9 @@ public class CombatManager {
     ) {
 
         return player.getEquippedStack(
+
             EquipmentSlot.CHEST
+
         ).isOf(Items.ELYTRA);
     }
 
@@ -773,6 +1155,10 @@ public class CombatManager {
         }
     }
 
+    // ============================
+    // ROTATION
+    // ============================
+
     private static void aimAt(
         ClientPlayerEntity player,
         double x,
@@ -788,24 +1174,33 @@ public class CombatManager {
         double dz = z - player.getZ();
 
         double horizontal =
+
             Math.sqrt(dx * dx + dz * dz);
 
         float yaw = (float)
+
             Math.toDegrees(
+
                 Math.atan2(dz, dx)
+
             ) - 90.0F;
 
         float pitch = (float)
+
             -Math.toDegrees(
+
                 Math.atan2(dy, horizontal)
             );
 
         float yawDifference =
+
             MathHelper.wrapDegrees(
+
                 yaw - player.getYaw()
             );
 
         float pitchDifference =
+
             pitch - player.getPitch();
 
         player.setYaw(
@@ -813,8 +1208,11 @@ public class CombatManager {
             player.getYaw() +
 
             MathHelper.clamp(
+
                 yawDifference,
+
                 -speed,
+
                 speed
             )
         );
@@ -826,12 +1224,16 @@ public class CombatManager {
                 player.getPitch() +
 
                 MathHelper.clamp(
+
                     pitchDifference,
+
                     -speed,
+
                     speed
                 ),
 
                 -90.0F,
+
                 90.0F
             )
         );
