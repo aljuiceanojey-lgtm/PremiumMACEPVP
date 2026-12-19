@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "macebot",
+  "version": "${version}",
+  "name": "MACE PVP BOT",
+  "description": "Premium Elytra and Mace PvP interface.",
+  "authors": [
+    "MaceBot Team"
+  ],
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "dev.macebot.MaceBotClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.4",
+    "minecraft": "1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
