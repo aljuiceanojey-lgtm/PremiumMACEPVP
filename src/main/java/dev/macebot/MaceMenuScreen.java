@@ -11,23 +11,28 @@ import java.util.Random;
 public class MaceMenuScreen extends Screen {
 
     private final BotSettings s =
-        MaceBotClient.SETTINGS;
+            MaceBotClient.SETTINGS;
 
-    private final long start =
-        System.currentTimeMillis();
+    private int tab = 0;
 
-    private static final int W = 310;
-    private static final int H = 230;
+    private int panelX;
+    private int panelY;
 
-    private static final int PURPLE = 0xFFA855F7;
-    private static final int LIGHT = 0xFFD8B4FE;
-    private static final int WHITE = 0xFFFFFFFF;
-    private static final int GREEN = 0xFF4ADE80;
-    private static final int GRAY = 0xFFAAA4BC;
+    private static final int PANEL_W = 330;
+    private static final int PANEL_H = 230;
 
-    private int px;
-    private int py;
-    private int tab;
+    private final String[] tabs = {
+
+            "Combat",
+            "Launch",
+            "Spear",
+            "Targets",
+            "Prediction",
+            "Chain",
+            "Settings",
+            "Practice",
+            "Visuals"
+    };
 
     public MaceMenuScreen() {
 
@@ -37,1318 +42,1292 @@ public class MaceMenuScreen extends Screen {
     @Override
     protected void init() {
 
-        px = (width - W) / 2;
+        panelX = (width - PANEL_W) / 2;
 
-        py = (height - H) / 2;
+        panelY = (height - PANEL_H) / 2;
 
         setupButtons();
+    }
+
+    private void button(
+            int x,
+            int y,
+            int w,
+            int h,
+            String label,
+            Runnable action
+    ) {
+
+        addDrawableChild(
+                ButtonWidget.builder(
+                        Text.literal(label),
+                        b -> action.run()
+                ).dimensions(
+                        x,
+                        y,
+                        w,
+                        h
+                ).build()
+        );
+    }
+
+    private String on(boolean enabled) {
+
+        return enabled
+                ? "§aON"
+                : "§cOFF";
+    }
+
+    private void update() {
+
+        setupButtons();
+    }
+
+    private void method(
+            BotSettings.Method method
+    ) {
+
+        if (s.enabled) {
+
+            CombatManager.stop();
+        }
+
+        s.method = method;
+
+        update();
+    }
+
+    private String selected(
+            BotSettings.Method method,
+            String name
+    ) {
+
+        if (s.method == method) {
+
+            return "§d» §f" + name + " §d«";
+        }
+
+        return name;
+    }
+
+    private void startButton(
+            int x,
+            int y,
+            int w
+    ) {
+
+        button(
+                x,
+                y,
+                w,
+                20,
+                s.enabled
+                        ? "§c§lSTOP BOT"
+                        : "§a§lSTART BOT",
+                () -> {
+
+                    CombatManager.toggle();
+
+                    if (client != null && s.enabled) {
+
+                        client.setScreen(null);
+
+                    } else {
+
+                        update();
+                    }
+                }
+        );
     }
 
     private void setupButtons() {
 
         clearChildren();
 
-        String[] tabs = {
+        int x = panelX;
 
-            "Combat",
-            "Spear",
-            "Targets",
-            "Chain",
-            "Settings",
-            "Practice",
-            "Visuals"
-        };
+        int y = panelY;
 
         for (int i = 0; i < tabs.length; i++) {
 
             final int index = i;
 
             button(
+                    x + 8,
+                    y + 39 + i * 18,
+                    91,
+                    16,
+                    tab == i
+                            ? "§d§l" + tabs[i]
+                            : "§7" + tabs[i],
+                    () -> {
 
-                (tab == i ? "§d" : "§f")
-                    + tabs[i],
+                        tab = index;
 
-                px + 9,
+                        update();
+                    }
+            );
+        }
 
-                py + 44 + i * 21,
+        int bx = x + 112;
 
-                83,
+        int by = y + 57;
 
-                () -> {
+        int w = 207;
 
-                    tab = index;
+        int half = 101;
 
-                    setupButtons();
-                }
+        int gap = 25;
+
+        /*
+         * COMBAT
+         */
+
+        if (tab == 0) {
+
+            button(
+                    bx,
+                    by,
+                    w,
+                    20,
+                    selected(
+                            BotSettings.Method.SPEAR,
+                            "1. PRO SPEAR"
+                    ),
+                    () -> method(
+                            BotSettings.Method.SPEAR
+                    )
+            );
+
+            button(
+                    bx,
+                    by + gap,
+                    w,
+                    20,
+                    selected(
+                            BotSettings.Method.PEARL,
+                            "2. PEARL MACE"
+                    ),
+                    () -> method(
+                            BotSettings.Method.PEARL
+                    )
+            );
+
+            button(
+                    bx,
+                    by + gap * 2,
+                    w,
+                    20,
+                    selected(
+                            BotSettings.Method.GLIDE,
+                            "3. GLIDE ELYTRA"
+                    ),
+                    () -> method(
+                            BotSettings.Method.GLIDE
+                    )
+            );
+
+            button(
+                    bx,
+                    by + gap * 3,
+                    w,
+                    20,
+                    selected(
+                            BotSettings.Method.ELYTRA,
+                            "4. CLASSIC FIREWORK"
+                    ),
+                    () -> method(
+                            BotSettings.Method.ELYTRA
+                    )
+            );
+
+            startButton(
+                    bx,
+                    by + gap * 4,
+                    w
+            );
+        }
+
+        /*
+         * LAUNCH
+         */
+
+        if (tab == 1) {
+
+            button(
+                    bx,
+                    by,
+                    w,
+                    20,
+                    "Launch: §d"
+                            + CombatManager.launchMode
+                            + " TP",
+                    () -> {
+
+                        CombatManager.cycleLaunchMode();
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap,
+                    w,
+                    20,
+                    "Pearl Tracking: "
+                            + on(
+                            CombatManager.projectileTracking
+                    ),
+                    () -> {
+
+                        CombatManager.projectileTracking =
+                                !CombatManager.projectileTracking;
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap * 2,
+                    w,
+                    20,
+                    "Pearl Delay: §d"
+                            + s.pearlDelayTicks
+                            + " ticks",
+                    () -> {
+
+                        s.cyclePearlDelay();
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap * 3,
+                    half,
+                    20,
+                    "Pearl: " + on(s.autoPearl),
+                    () -> {
+
+                        s.autoPearl = !s.autoPearl;
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx + 106,
+                    by + gap * 3,
+                    half,
+                    20,
+                    "Wind: " + on(s.autoWindCharge),
+                    () -> {
+
+                        s.autoWindCharge =
+                                !s.autoWindCharge;
+
+                        update();
+                    }
+            );
+
+            startButton(
+                    bx,
+                    by + gap * 4,
+                    w
+            );
+        }
+
+        /*
+         * SPEAR
+         */
+
+        if (tab == 2) {
+
+            button(
+                    bx,
+                    by,
+                    w,
+                    20,
+                    "Auto Spear: " + on(s.autoSpear),
+                    () -> {
+
+                        s.autoSpear = !s.autoSpear;
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap,
+                    w,
+                    20,
+                    "Glide While Loading: "
+                            + on(s.smartElytra),
+                    () -> {
+
+                        s.smartElytra = !s.smartElytra;
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap * 2,
+                    w,
+                    20,
+                    "Spear Distance: §d"
+                            + s.spearDistance
+                            + " blocks",
+                    () -> {
+
+                        s.cycleSpearDistance();
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap * 3,
+                    w,
+                    20,
+                    "Momentum Control: "
+                            + on(
+                            CombatManager.momentumControl
+                    ),
+                    () -> {
+
+                        CombatManager.momentumControl =
+                                !CombatManager.momentumControl;
+
+                        update();
+                    }
+            );
+
+            startButton(
+                    bx,
+                    by + gap * 4,
+                    w
+            );
+        }
+
+        /*
+         * TARGETS
+         */
+
+        if (tab == 3) {
+
+            button(
+                    bx,
+                    by,
+                    w,
+                    20,
+                    "Target: §d" + s.targetMode,
+                    () -> {
+
+                        s.cycleTarget();
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap,
+                    w,
+                    20,
+                    "Range: §d"
+                            + s.detectionRange
+                            + " blocks",
+                    () -> {
+
+                        s.cycleRange();
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap * 2,
+                    w,
+                    20,
+                    "Target Lock: "
+                            + on(s.targetLock),
+                    () -> {
+
+                        s.targetLock = !s.targetLock;
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap * 3,
+                    w,
+                    20,
+                    "Smart Aim: " + on(s.smartAim),
+                    () -> {
+
+                        s.smartAim = !s.smartAim;
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap * 4,
+                    w,
+                    20,
+                    "Prediction: " + on(s.prediction),
+                    () -> {
+
+                        s.prediction = !s.prediction;
+
+                        update();
+                    }
+            );
+        }
+
+        /*
+         * PREDICTION
+         */
+
+        if (tab == 4) {
+
+            button(
+                    bx,
+                    by,
+                    w,
+                    20,
+                    "Movement Prediction: "
+                            + on(s.prediction),
+                    () -> {
+
+                        s.prediction = !s.prediction;
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap,
+                    w,
+                    20,
+                    "Adaptive Tracking: "
+                            + on(
+                            CombatManager.adaptivePrediction
+                    ),
+                    () -> {
+
+                        CombatManager.adaptivePrediction =
+                                !CombatManager.adaptivePrediction;
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap * 2,
+                    w,
+                    20,
+                    "Momentum Control: "
+                            + on(
+                            CombatManager.momentumControl
+                    ),
+                    () -> {
+
+                        CombatManager.momentumControl =
+                                !CombatManager.momentumControl;
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap * 3,
+                    w,
+                    20,
+                    "Smart Rotation: "
+                            + on(s.smartAim),
+                    () -> {
+
+                        s.smartAim = !s.smartAim;
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap * 4,
+                    w,
+                    20,
+                    "§dEnable All Prediction",
+                    () -> {
+
+                        s.prediction = true;
+
+                        s.smartAim = true;
+
+                        CombatManager.adaptivePrediction =
+                                true;
+
+                        CombatManager.momentumControl =
+                                true;
+
+                        CombatManager.projectileTracking =
+                                true;
+
+                        update();
+                    }
+            );
+        }
+
+        /*
+         * WIND BURST
+         */
+
+        if (tab == 5) {
+
+            button(
+                    bx,
+                    by,
+                    w,
+                    20,
+                    "Wind Burst III: "
+                            + on(s.windBurstChain),
+                    () -> {
+
+                        s.windBurstChain =
+                                !s.windBurstChain;
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap,
+                    w,
+                    20,
+                    "Burst Height: §d"
+                            + s.burstHeight,
+                    () -> {
+
+                        s.cycleBurstHeight();
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap * 2,
+                    w,
+                    20,
+                    "Repeat Delay: §d"
+                            + s.repeatDelay
+                            + "ms",
+                    () -> {
+
+                        s.cycleRepeatDelay();
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap * 3,
+                    w,
+                    20,
+                    "Auto Repeat: "
+                            + on(s.autoRepeat),
+                    () -> {
+
+                        s.autoRepeat = !s.autoRepeat;
+
+                        update();
+                    }
+            );
+
+            startButton(
+                    bx,
+                    by + gap * 4,
+                    w
+            );
+        }
+
+        /*
+         * GENERAL SETTINGS
+         */
+
+        if (tab == 6) {
+
+            button(
+                    bx,
+                    by,
+                    w,
+                    20,
+                    "Mode: §d" + s.combatMode,
+                    () -> {
+
+                        s.cycleCombatMode();
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap,
+                    half,
+                    20,
+                    "Height: " + s.flightHeight,
+                    () -> {
+
+                        s.cycleHeight();
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx + 106,
+                    by + gap,
+                    half,
+                    20,
+                    "Delay: " + s.fireworkDelay,
+                    () -> {
+
+                        s.cycleDelay();
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap * 2,
+                    half,
+                    20,
+                    "Chest: " + on(s.autoChestplate),
+                    () -> {
+
+                        s.autoChestplate =
+                                !s.autoChestplate;
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx + 106,
+                    by + gap * 2,
+                    half,
+                    20,
+                    "Mace: " + on(s.autoMace),
+                    () -> {
+
+                        s.autoMace = !s.autoMace;
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap * 3,
+                    half,
+                    20,
+                    "Glide: " + on(s.smartElytra),
+                    () -> {
+
+                        s.smartElytra = !s.smartElytra;
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx + 106,
+                    by + gap * 3,
+                    half,
+                    20,
+                    "Rocket: " + on(s.fireworkBoost),
+                    () -> {
+
+                        s.fireworkBoost =
+                                !s.fireworkBoost;
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap * 4,
+                    half,
+                    20,
+                    "Pitch: " + s.glidePitch,
+                    () -> {
+
+                        s.cycleGlidePitch();
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx + 106,
+                    by + gap * 4,
+                    half,
+                    20,
+                    "Glide B: " + s.glideDistance,
+                    () -> {
+
+                        s.cycleGlideDistance();
+
+                        update();
+                    }
+            );
+        }
+
+        /*
+         * PRACTICE
+         */
+
+        if (tab == 7) {
+
+            button(
+                    bx,
+                    by,
+                    w,
+                    20,
+                    "§dSpawn Practice Bot",
+                    () -> {
+
+                        if (client != null
+                                && client.player != null) {
+
+                            client.player.networkHandler
+                                    .sendChatCommand(
+                                            "spawn practice bot"
+                                    );
+                        }
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap,
+                    w,
+                    20,
+                    "§cRemove Practice Bot",
+                    () -> {
+
+                        if (client != null
+                                && client.player != null) {
+
+                            client.player.networkHandler
+                                    .sendChatCommand(
+                                            "remove practice bot"
+                                    );
+                        }
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap * 2,
+                    w,
+                    20,
+                    "Practice Target: MOBS",
+                    () -> {
+
+                        s.targetMode =
+                                BotSettings.TargetMode.MOBS;
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap * 3,
+                    w,
+                    20,
+                    "Reset Counters",
+                    () -> {
+
+                        s.smashCount = 0;
+                        s.chainCount = 0;
+                        s.launchCount = 0;
+
+                        CombatManager.confirmedTeleports = 0;
+                        CombatManager.failedCombinations = 0;
+                        CombatManager.lungeAttempts = 0;
+
+                        update();
+                    }
+            );
+
+            startButton(
+                    bx,
+                    by + gap * 4,
+                    w
+            );
+        }
+
+        /*
+         * VISUALS
+         */
+
+        if (tab == 8) {
+
+            button(
+                    bx,
+                    by,
+                    w,
+                    20,
+                    "Animation: " + on(s.animation),
+                    () -> {
+
+                        s.animation = !s.animation;
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx,
+                    by + gap,
+                    w,
+                    20,
+                    "Particles: " + on(s.particles),
+                    () -> {
+
+                        s.particles = !s.particles;
+
+                        update();
+                    }
             );
         }
 
         button(
-
-            "§cClose",
-
-            px + 222,
-
-            py + 202,
-
-            78,
-
-            this::close
+                x + PANEL_W - 57,
+                y + PANEL_H - 23,
+                48,
+                16,
+                "Close",
+                this::close
         );
+    }
 
-        int x = px + 107;
+    private void background(
+            DrawContext context,
+            double time
+    ) {
 
-        int y = py + 63;
+        for (int y = 0; y < height; y += 3) {
 
-        switch (tab) {
+            double wave = Math.sin(
+                    time * 0.6 + y * 0.022
+            );
 
-            // COMBAT METHODS
+            int r = 10 + (int) (wave * 4);
 
-            case 0 -> {
+            int g = 6;
 
-                methodButton(
+            int b = 23 + (int) (wave * 7);
 
-                    "1. Spear Mace",
+            int color = 0xFF000000
+                    | r << 16
+                    | g << 8
+                    | b;
 
-                    BotSettings.Method.SPEAR,
+            context.fill(
+                    0,
+                    y,
+                    width,
+                    Math.min(height, y + 3),
+                    color
+            );
+        }
 
-                    x,
+        /*
+         * MOVING PURPLE GLOW
+         */
 
-                    y
-                );
+        for (int i = 0; i < 6; i++) {
 
-                methodButton(
+            int cx = (int) (
+                    width * 0.5
+                            + Math.sin(
+                            time * 0.18 + i * 1.4
+                    ) * width * 0.46
+            );
 
-                    "2. Pearl Mace",
+            int cy = (int) (
+                    height * 0.5
+                            + Math.cos(
+                            time * 0.23 + i
+                    ) * height * 0.45
+            );
 
-                    BotSettings.Method.PEARL,
+            for (int size = 100; size > 0; size -= 10) {
 
-                    x,
+                int alpha = 3 + (100 - size) / 10;
 
-                    y + 25
-                );
-
-                methodButton(
-
-                    "3. Glide Mace",
-
-                    BotSettings.Method.GLIDE,
-
-                    x,
-
-                    y + 50
-                );
-
-                methodButton(
-
-                    "Classic Firework",
-
-                    BotSettings.Method.ELYTRA,
-
-                    x,
-
-                    y + 75
-                );
-
-                startButton(x, y + 100);
-            }
-
-            // SPEAR AND PEARL SETTINGS
-
-            case 1 -> {
-
-                option(
-
-                    "Auto Pearl: " +
-                    state(s.autoPearl),
-
-                    x, y,
-
-                    () -> s.autoPearl =
-                        !s.autoPearl
-                );
-
-                option(
-
-                    "Wind Charge: " +
-                    state(s.autoWindCharge),
-
-                    x, y + 25,
-
-                    () -> s.autoWindCharge =
-                        !s.autoWindCharge
-                );
-
-                option(
-
-                    "Auto Spear: " +
-                    state(s.autoSpear),
-
-                    x, y + 50,
-
-                    () -> s.autoSpear =
-                        !s.autoSpear
-                );
-
-                option(
-
-                    "Spear Range: §b" +
-                    s.spearDistance,
-
-                    x, y + 75,
-
-                    s::cycleSpearDistance
-                );
-
-                option(
-
-                    "Pearl Delay: §e" +
-                    s.pearlDelayTicks +
-                    " ticks",
-
-                    x, y + 100,
-
-                    s::cyclePearlDelay
+                context.fill(
+                        cx - size,
+                        cy - size / 2,
+                        cx + size,
+                        cy + size / 2,
+                        alpha << 24 | 0x007C34E8
                 );
             }
+        }
 
-            // TARGETS
+        /*
+         * PARTICLES
+         */
 
-            case 2 -> {
+        if (s.particles) {
 
-                option(
+            Random random = new Random(7421L);
 
-                    "Target: §d" +
-                    s.targetMode,
+            for (int i = 0; i < 110; i++) {
 
-                    x, y,
+                double baseX = random.nextDouble()
+                        * Math.max(1, width);
 
-                    s::cycleTarget
+                double baseY = random.nextDouble()
+                        * Math.max(1, height);
+
+                double speed = 6
+                        + random.nextDouble() * 15;
+
+                int px = (int) (
+                        baseX
+                                + Math.sin(
+                                time * 0.4 + i
+                        ) * 12
                 );
 
-                option(
+                double travel =
+                        (baseY - time * speed)
+                                % Math.max(1, height);
 
-                    "Range: §b" +
-                    s.detectionRange +
-                    " blocks",
+                if (travel < 0) {
 
-                    x, y + 25,
+                    travel += height;
+                }
 
-                    s::cycleRange
+                int py = (int) travel;
+
+                int size = random.nextBoolean()
+                        ? 1
+                        : 2;
+
+                context.fill(
+                        px - 1,
+                        py - 1,
+                        px + size + 1,
+                        py + size + 1,
+                        0x228A4AFF
                 );
 
-                option(
-
-                    "Target Lock: " +
-                    state(s.targetLock),
-
-                    x, y + 50,
-
-                    () -> s.targetLock =
-                        !s.targetLock
-                );
-
-                option(
-
-                    "Smart Aim: " +
-                    state(s.smartAim),
-
-                    x, y + 75,
-
-                    () -> s.smartAim =
-                        !s.smartAim
-                );
-
-                option(
-
-                    "Prediction: " +
-                    state(s.prediction),
-
-                    x, y + 100,
-
-                    () -> s.prediction =
-                        !s.prediction
-                );
-            }
-
-            // WIND BURST AND GLIDE
-
-            case 3 -> {
-
-                option(
-
-                    "Wind Burst III: " +
-                    state(s.windBurstChain),
-
-                    x, y,
-
-                    () -> s.windBurstChain =
-                        !s.windBurstChain
-                );
-
-                option(
-
-                    "Burst Height: §b" +
-                    s.burstHeight +
-                    " blocks",
-
-                    x, y + 25,
-
-                    s::cycleBurstHeight
-                );
-
-                option(
-
-                    "Repeat Delay: " +
-
-                    (s.repeatDelay == 0
-
-                        ? "§a0ms INSTANT"
-
-                        : "§e" +
-                          s.repeatDelay +
-                          "ms"),
-
-                    x, y + 50,
-
-                    s::cycleRepeatDelay
-                );
-
-                option(
-
-                    "Auto Repeat: " +
-                    state(s.autoRepeat),
-
-                    x, y + 75,
-
-                    () -> s.autoRepeat =
-                        !s.autoRepeat
-                );
-
-                startButton(x, y + 100);
-            }
-
-            // SETTINGS
-
-            case 4 -> {
-
-                option(
-
-                    "Mode: §d" +
-                    s.combatMode,
-
-                    x, y,
-
-                    s::cycleCombatMode
-                );
-
-                small(
-
-                    "Height: §b" +
-                    s.flightHeight,
-
-                    x, y + 25,
-
-                    s::cycleHeight
-                );
-
-                small(
-
-                    "Rocket: §e" +
-                    s.fireworkDelay,
-
-                    x + 98, y + 25,
-
-                    s::cycleDelay
-                );
-
-                small(
-
-                    "Chest: " +
-                    state(s.autoChestplate),
-
-                    x, y + 50,
-
-                    () -> s.autoChestplate =
-                        !s.autoChestplate
-                );
-
-                small(
-
-                    "Mace: " +
-                    state(s.autoMace),
-
-                    x + 98, y + 50,
-
-                    () -> s.autoMace =
-                        !s.autoMace
-                );
-
-                small(
-
-                    "Glide: " +
-                    state(s.smartElytra),
-
-                    x, y + 75,
-
-                    () -> s.smartElytra =
-                        !s.smartElytra
-                );
-
-                small(
-
-                    "Rockets: " +
-                    state(s.fireworkBoost),
-
-                    x + 98, y + 75,
-
-                    () -> s.fireworkBoost =
-                        !s.fireworkBoost
-                );
-
-                small(
-
-                    "Pitch: §b" +
-                    s.glidePitch,
-
-                    x, y + 100,
-
-                    s::cycleGlidePitch
-                );
-
-                small(
-
-                    "Glide B: §b" +
-                    s.glideDistance,
-
-                    x + 98, y + 100,
-
-                    s::cycleGlideDistance
-                );
-            }
-
-            // PRACTICE
-
-            case 5 -> {
-
-                button(
-
-                    "§aSpawn Practice Bot",
-
-                    x, y, 190,
-
-                    () -> {
-
-                        s.targetMode =
-                            BotSettings.TargetMode.MOBS;
-
-                        command("spawn practice bot");
-                    }
-                );
-
-                button(
-
-                    "§cRemove Practice Bot",
-
-                    x, y + 25, 190,
-
-                    () -> command(
-
-                        "remove practice bot"
-                    )
-                );
-
-                startButton(x, y + 100);
-            }
-
-            // VISUALS
-
-            case 6 -> {
-
-                option(
-
-                    "Particles: " +
-                    state(s.particles),
-
-                    x, y,
-
-                    () -> s.particles =
-                        !s.particles
-                );
-
-                option(
-
-                    "Animation: " +
-                    state(s.animation),
-
-                    x, y + 25,
-
-                    () -> s.animation =
-                        !s.animation
+                context.fill(
+                        px,
+                        py,
+                        px + size,
+                        py + size,
+                        0xA8CB9AFF
                 );
             }
         }
     }
 
-    private void methodButton(
-
-        String name,
-
-        BotSettings.Method method,
-
-        int x,
-
-        int y
-
+    private void frame(
+            DrawContext context,
+            double time
     ) {
 
-        button(
+        int x = panelX;
 
-            name + ": " +
-            state(s.method == method),
+        int y = panelY;
 
-            x, y, 190,
+        int w = PANEL_W;
 
-            () -> {
+        int h = PANEL_H;
 
-                if (s.enabled) {
-
-                    CombatManager.stop();
-                }
-
-                s.method = method;
-
-                setupButtons();
-            }
+        int pulse = (int) (
+                90 + Math.sin(time * 2.0) * 40
         );
-    }
 
-    private void command(String command) {
+        for (int i = 8; i >= 1; i--) {
 
-        if (client != null &&
-            client.player != null) {
+            int alpha = Math.max(
+                    3,
+                    pulse / (i + 4)
+            );
 
-            close();
-
-            client.player.networkHandler
-                .sendChatCommand(command);
+            context.fill(
+                    x - i,
+                    y - i,
+                    x + w + i,
+                    y + h + i,
+                    alpha << 24 | 0x008D46FF
+            );
         }
-    }
 
-    private void startButton(int x, int y) {
-
-        button(
-
-            s.enabled
-
-                ? "§c§lSTOP BOT"
-
-                : "§a§lSTART BOT",
-
-            x, y, 190,
-
-            () -> {
-
-                CombatManager.toggle();
-
-                if (s.enabled) {
-
-                    close();
-
-                } else {
-
-                    setupButtons();
-                }
-            }
+        context.fill(
+                x - 1,
+                y - 1,
+                x + w + 1,
+                y + h + 1,
+                0xFF9254EF
         );
-    }
 
-    private void option(
-
-        String name,
-
-        int x,
-
-        int y,
-
-        Runnable action
-
-    ) {
-
-        button(
-
-            name,
-
-            x, y, 190,
-
-            () -> {
-
-                action.run();
-
-                setupButtons();
-            }
+        context.fill(
+                x,
+                y,
+                x + w,
+                y + h,
+                0xFF100D1B
         );
-    }
 
-    private void small(
-
-        String name,
-
-        int x,
-
-        int y,
-
-        Runnable action
-
-    ) {
-
-        button(
-
-            name,
-
-            x, y, 92,
-
-            () -> {
-
-                action.run();
-
-                setupButtons();
-            }
+        context.fill(
+                x + 1,
+                y + 1,
+                x + w - 1,
+                y + 32,
+                0xFF211532
         );
-    }
 
-    private void button(
-
-        String name,
-
-        int x,
-
-        int y,
-
-        int w,
-
-        Runnable action
-
-    ) {
-
-        addDrawableChild(
-
-            ButtonWidget.builder(
-
-                Text.literal(name),
-
-                button -> action.run()
-
-            ).dimensions(
-
-                x, y, w, 20
-
-            ).build()
+        context.fill(
+                x + 1,
+                y + 32,
+                x + w - 1,
+                y + 33,
+                0xFF7842C9
         );
-    }
 
-    private String state(boolean enabled) {
+        context.fill(
+                x + 3,
+                y + 35,
+                x + 104,
+                y + 202,
+                0xFF161021
+        );
 
-        return enabled ? "§aON" : "§cOFF";
+        context.fill(
+                x + 104,
+                y + 36,
+                x + 105,
+                y + 200,
+                0xFF382451
+        );
+
+        context.fill(
+                x + 4,
+                y + 203,
+                x + w - 4,
+                y + 204,
+                0xFF35234C
+        );
+
+        int selectedY = y + 39 + tab * 18;
+
+        context.fill(
+                x + 5,
+                selectedY,
+                x + 7,
+                selectedY + 16,
+                0xFFD3A2FF
+        );
+
+        /*
+         * ANIMATED HEADER LINE
+         */
+
+        int shine = (int) (
+                (Math.sin(time * 0.8) + 1)
+                        * 0.5
+                        * (w - 65)
+        );
+
+        context.fill(
+                x + shine + 2,
+                y + 31,
+                x + shine + 62,
+                y + 33,
+                0xFFCB97FF
+        );
+
+        context.drawTextWithShadow(
+                textRenderer,
+                Text.literal("§lM A C E P V P   B O T"),
+                x + 12,
+                y + 11,
+                0xFFFFFFFF
+        );
+
+        context.drawTextWithShadow(
+                textRenderer,
+                Text.literal("§dPREMIUM | V4.0"),
+                x + 231,
+                y + 11,
+                0xFFD39AFF
+        );
+
+        context.drawTextWithShadow(
+                textRenderer,
+                Text.literal(
+                        "§d§l" + tabs[tab].toUpperCase()
+                ),
+                x + 113,
+                y + 40,
+                0xFFE0BAFF
+        );
+
+        String status = s.method
+                + " | "
+                + s.status;
+
+        if (status.length() > 36) {
+
+            status = status.substring(0, 36);
+        }
+
+        context.drawTextWithShadow(
+                textRenderer,
+                Text.literal(
+                        (s.enabled ? "§a● " : "§7● ")
+                                + "§f"
+                                + status
+                ),
+                x + 10,
+                y + 211,
+                0xFFFFFFFF
+        );
+
+        if (tab == 8) {
+
+            int bx = x + 115;
+
+            int by = y + 111;
+
+            context.drawTextWithShadow(
+                    textRenderer,
+                    Text.literal(
+                            "§dSmash attempts: §f"
+                                    + s.smashCount
+                    ),
+                    bx,
+                    by,
+                    0xFFFFFFFF
+            );
+
+            context.drawTextWithShadow(
+                    textRenderer,
+                    Text.literal(
+                            "§dBurst detections: §f"
+                                    + s.chainCount
+                    ),
+                    bx,
+                    by + 13,
+                    0xFFFFFFFF
+            );
+
+            context.drawTextWithShadow(
+                    textRenderer,
+                    Text.literal(
+                            "§dLaunches: §f"
+                                    + s.launchCount
+                    ),
+                    bx,
+                    by + 26,
+                    0xFFFFFFFF
+            );
+
+            context.drawTextWithShadow(
+                    textRenderer,
+                    Text.literal(
+                            "§dTP detections: §f"
+                                    + CombatManager.confirmedTeleports
+                    ),
+                    bx,
+                    by + 39,
+                    0xFFFFFFFF
+            );
+
+            context.drawTextWithShadow(
+                    textRenderer,
+                    Text.literal(
+                            "§dLunge attempts: §f"
+                                    + CombatManager.lungeAttempts
+                    ),
+                    bx,
+                    by + 52,
+                    0xFFFFFFFF
+            );
+
+            context.drawTextWithShadow(
+                    textRenderer,
+                    Text.literal(
+                            "§cFailed combos: §f"
+                                    + CombatManager.failedCombinations
+                    ),
+                    bx,
+                    by + 65,
+                    0xFFFFFFFF
+            );
+        }
     }
 
     @Override
     public void renderBackground(
-
-        DrawContext context,
-
-        int mouseX,
-
-        int mouseY,
-
-        float delta
-
+            DrawContext context,
+            int mouseX,
+            int mouseY,
+            float delta
     ) {
     }
 
     @Override
     public void render(
-
-        DrawContext context,
-
-        int mouseX,
-
-        int mouseY,
-
-        float delta
-
+            DrawContext context,
+            int mouseX,
+            int mouseY,
+            float delta
     ) {
 
         double time = s.animation
-
-            ? (System.currentTimeMillis()
-                - start) / 1000.0
-
-            : 0.0;
+                ? System.currentTimeMillis() / 1000.0
+                : 0.0;
 
         background(context, time);
 
-        if (s.particles) {
-
-            particles(context, time);
-        }
-
-        panel(context, time);
+        frame(context, time);
 
         super.render(
-
-            context,
-
-            mouseX,
-
-            mouseY,
-
-            delta
-        );
-
-        labels(context);
-    }
-
-    private void background(
-
-        DrawContext c,
-
-        double time
-
-    ) {
-
-        c.fill(
-
-            0, 0,
-
-            width, height,
-
-            0xFF080511
-        );
-
-        for (int y = 0; y < height; y += 3) {
-
-            double wave = Math.sin(
-
-                y * 0.025 + time * 0.7
-            );
-
-            int r = (int) (17 + wave * 6);
-
-            int g = (int) (8 + wave * 3);
-
-            int b = (int) (36 + wave * 13);
-
-            int color =
-
-                0xFF000000 |
-
-                (r << 16) |
-
-                (g << 8) |
-
-                b;
-
-            c.fill(
-
-                0, y,
-
-                width,
-
-                Math.min(y + 3, height),
-
-                color
-            );
-        }
-
-        for (int i = 0; i < 6; i++) {
-
-            int cx = (int) (
-
-                width * 0.5 +
-
-                Math.sin(time * 0.35 + i)
-
-                * width * 0.42
-            );
-
-            int cy = (int) (
-
-                height * 0.5 +
-
-                Math.cos(time * 0.25 + i)
-
-                * height * 0.42
-            );
-
-            for (int r = 100; r > 0; r -= 10) {
-
-                c.fill(
-
-                    cx - r,
-
-                    cy - r,
-
-                    cx + r,
-
-                    cy + r,
-
-                    0x038B5CF6
-                );
-            }
-        }
-
-        for (int i = 0; i < 12; i++) {
-
-            int line = (int) (
-
-                (i * 55 + time * 8)
-
-                % (height + 40)
-            );
-
-            c.fill(
-
-                0, line,
-
-                width, line + 1,
-
-                0x0CA855F7
-            );
-        }
-    }
-
-    private void particles(
-
-        DrawContext c,
-
-        double time
-
-    ) {
-
-        if (height <= 0 || width <= 0) {
-
-            return;
-        }
-
-        Random random = new Random(7421);
-
-        for (int i = 0; i < 110; i++) {
-
-            double sx =
-                random.nextDouble() * width;
-
-            double sy =
-                random.nextDouble() * height;
-
-            double speed =
-
-                5 + random.nextDouble() * 18;
-
-            int x = (int) (
-
-                sx +
-
-                Math.sin(time * 0.5 + i) * 14
-            );
-
-            double movingY = sy - time * speed;
-
-            int y = (int) (
-
-                (movingY % height + height)
-
-                % height
-            );
-
-            int size =
-
-                random.nextBoolean() ? 1 : 2;
-
-            int alpha = (int) (
-
-                110 +
-
-                70 * Math.sin(time * 1.5 + i)
-            );
-
-            int color =
-
-                (alpha << 24) |
-
-                0x00C084FC;
-
-            c.fill(
-
-                x, y,
-
-                x + size,
-
-                y + size,
-
-                color
-            );
-
-            if (size == 2) {
-
-                c.fill(
-
-                    x - 1,
-
-                    y - 1,
-
-                    x + 3,
-
-                    y + 3,
-
-                    0x20A855F7
-                );
-            }
-        }
-    }
-
-    private void panel(
-
-        DrawContext c,
-
-        double time
-
-    ) {
-
-        int x = px;
-        int y = py;
-
-        c.fill(
-
-            x + 5,
-
-            y + 6,
-
-            x + W + 5,
-
-            y + H + 6,
-
-            0x88000000
-        );
-
-        for (int i = 12; i > 0; i--) {
-
-            c.fill(
-
-                x - i,
-
-                y - i,
-
-                x + W + i,
-
-                y + H + i,
-
-                0x058B5CF6
-            );
-        }
-
-        int pulse = (int) (
-
-            165 + 55 * Math.sin(time * 2)
-        );
-
-        int border =
-
-            0xFF000000 |
-
-            (pulse << 16) |
-
-            0x000052F7;
-
-        c.fill(
-
-            x - 1,
-
-            y - 1,
-
-            x + W + 1,
-
-            y + H + 1,
-
-            border
-        );
-
-        c.fill(
-
-            x, y,
-
-            x + W,
-
-            y + H,
-
-            0xFF100D1B
-        );
-
-        c.fill(
-
-            x + 1,
-
-            y + 1,
-
-            x + W - 1,
-
-            y + 38,
-
-            0xFF1D1530
-        );
-
-        c.fill(
-
-            x,
-
-            y + 38,
-
-            x + W,
-
-            y + 39,
-
-            0xFF7C3AED
-        );
-
-        int shine = (int) (
-
-            (time * 55) % (W + 35)
-        );
-
-        int left = Math.max(
-
-            x,
-
-            x + shine - 35
-        );
-
-        int right = Math.min(
-
-            x + W,
-
-            x + shine
-        );
-
-        if (right > left) {
-
-            c.fill(
-
-                left,
-
-                y + 38,
-
-                right,
-
-                y + 39,
-
-                0xFFF0ABFC
-            );
-        }
-
-        c.fill(
-
-            x + 5,
-
-            y + 42,
-
-            x + 96,
-
-            y + 193,
-
-            0xFF171323
-        );
-
-        c.fill(
-
-            x + 100,
-
-            y + 42,
-
-            x + W - 5,
-
-            y + 193,
-
-            0xFF151120
-        );
-
-        int activeY = y + 44 + tab * 21;
-
-        c.fill(
-
-            x + 5,
-
-            activeY,
-
-            x + 94,
-
-            activeY + 20,
-
-            0x308B5CF6
-        );
-
-        c.fill(
-
-            x + 6,
-
-            activeY,
-
-            x + 8,
-
-            activeY + 20,
-
-            PURPLE
-        );
-
-        c.fill(
-
-            x + 8,
-
-            y + 196,
-
-            x + W - 8,
-
-            y + 197,
-
-            0xFF37294F
-        );
-
-        if (tab == 0 ||
-            tab == 3 ||
-            tab == 5) {
-
-            c.fill(
-
-                x + 105,
-
-                y + 161,
-
-                x + 299,
-
-                y + 185,
-
-                s.enabled
-
-                    ? 0x35FF3333
-
-                    : 0x354ADE80
-            );
-        }
-    }
-
-    private void labels(DrawContext c) {
-
-        c.drawCenteredTextWithShadow(
-
-            textRenderer,
-
-            "§lM A C E P V P   B O T",
-
-            px + W / 2,
-
-            py + 8,
-
-            WHITE
-        );
-
-        c.drawCenteredTextWithShadow(
-
-            textRenderer,
-
-            "PREMIUM | V2.1",
-
-            px + W / 2,
-
-            py + 23,
-
-            PURPLE
-        );
-
-        String title = switch (tab) {
-
-            case 1 -> "SPEAR AND PEARL";
-
-            case 2 -> "SMART TARGETS";
-
-            case 3 -> "WIND BURST CHAIN";
-
-            case 4 -> "COMBAT SETTINGS";
-
-            case 5 -> "PRACTICE BOT";
-
-            case 6 -> "VISUAL SETTINGS";
-
-            default -> "COMBAT METHOD";
-        };
-
-        label(c, title, 49, LIGHT);
-
-        if (tab == 5) {
-
-            label(
-
-                c,
-
-                "Full Netherite Armor",
-
-                119,
-
-                LIGHT
-            );
-
-            label(
-
-                c,
-
-                "Infinite Totems",
-
-                132,
-
-                GREEN
-            );
-
-            label(
-
-                c,
-
-                "Single-player Practice",
-
-                145,
-
-                GRAY
-            );
-        }
-
-        if (tab == 6) {
-
-            label(
-
-                c,
-
-                "MIDNIGHT PURPLE",
-
-                116,
-
-                PURPLE
-            );
-
-            label(
-
-                c,
-
-                "Attack attempts: " +
-                s.smashCount,
-
-                129,
-
-                GRAY
-            );
-
-            label(
-
-                c,
-
-                "Burst detections: " +
-                s.chainCount,
-
-                142,
-
-                GREEN
-            );
-
-            label(
-
-                c,
-
-                "Pearl launches: " +
-                s.launchCount,
-
-                155,
-
-                LIGHT
-            );
-
-            label(
-
-                c,
-
-                "R: Combat | X: Stop",
-
-                168,
-
-                LIGHT
-            );
-
-            label(
-
-                c,
-
-                "Fabric 1.21.11",
-
-                181,
-
-                GRAY
-            );
-        }
-
-        c.fill(
-
-            px + 10,
-
-            py + 209,
-
-            px + 16,
-
-            py + 215,
-
-            s.enabled ? GREEN : GRAY
-        );
-
-        String status =
-
-            s.method + ": " + s.status;
-
-        c.drawTextWithShadow(
-
-            textRenderer,
-
-            textRenderer.trimToWidth(
-
-                status,
-
-                193
-            ),
-
-            px + 22,
-
-            py + 208,
-
-            s.enabled ? GREEN : GRAY
-        );
-    }
-
-    private void label(
-
-        DrawContext c,
-
-        String text,
-
-        int y,
-
-        int color
-
-    ) {
-
-        c.drawCenteredTextWithShadow(
-
-            textRenderer,
-
-            text,
-
-            px + 202,
-
-            py + y,
-
-            color
+                context,
+                mouseX,
+                mouseY,
+                delta
         );
     }
 
