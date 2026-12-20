@@ -17,23 +17,16 @@ public class MaceMenuScreen extends Screen {
         System.currentTimeMillis();
 
     private static final int W = 310;
-
     private static final int H = 230;
 
     private static final int PURPLE = 0xFFA855F7;
-
     private static final int LIGHT = 0xFFD8B4FE;
-
     private static final int WHITE = 0xFFFFFFFF;
-
     private static final int GREEN = 0xFF4ADE80;
-
     private static final int GRAY = 0xFFAAA4BC;
 
     private int px;
-
     private int py;
-
     private int tab;
 
     public MaceMenuScreen() {
@@ -58,17 +51,11 @@ public class MaceMenuScreen extends Screen {
         String[] tabs = {
 
             "Combat",
-
             "Spear",
-
             "Targets",
-
             "Chain",
-
             "Settings",
-
             "Practice",
-
             "Visuals"
         };
 
@@ -78,8 +65,8 @@ public class MaceMenuScreen extends Screen {
 
             button(
 
-                (tab == i ? "§d" : "§f") +
-                tabs[i],
+                (tab == i ? "§d" : "§f")
+                    + tabs[i],
 
                 px + 9,
 
@@ -115,66 +102,58 @@ public class MaceMenuScreen extends Screen {
 
         switch (tab) {
 
+            // COMBAT METHODS
+
             case 0 -> {
 
-                button(
+                methodButton(
 
-                    "Elytra Mace Bot: " +
+                    "1. Spear Mace",
 
-                    state(
+                    BotSettings.Method.SPEAR,
 
-                        s.method ==
-                        BotSettings.Method.ELYTRA
-                    ),
+                    x,
 
-                    x, y, 190,
-
-                    () -> selectMethod(
-
-                        BotSettings.Method.ELYTRA
-                    )
+                    y
                 );
 
-                button(
+                methodButton(
 
-                    "Spear Mace Bot: " +
+                    "2. Pearl Mace",
 
-                    state(
+                    BotSettings.Method.PEARL,
 
-                        s.method ==
-                        BotSettings.Method.SPEAR
-                    ),
+                    x,
 
-                    x, y + 25, 190,
-
-                    () -> selectMethod(
-
-                        BotSettings.Method.SPEAR
-                    )
+                    y + 25
                 );
 
-                option(
+                methodButton(
 
-                    "Smart Aim: " +
-                    state(s.smartAim),
+                    "3. Glide Mace",
 
-                    x, y + 50,
+                    BotSettings.Method.GLIDE,
 
-                    () -> s.smartAim = !s.smartAim
+                    x,
+
+                    y + 50
                 );
 
-                option(
+                methodButton(
 
-                    "Prediction: " +
-                    state(s.prediction),
+                    "Classic Firework",
 
-                    x, y + 75,
+                    BotSettings.Method.ELYTRA,
 
-                    () -> s.prediction = !s.prediction
+                    x,
+
+                    y + 75
                 );
 
                 startButton(x, y + 100);
             }
+
+            // SPEAR AND PEARL SETTINGS
 
             case 1 -> {
 
@@ -185,7 +164,8 @@ public class MaceMenuScreen extends Screen {
 
                     x, y,
 
-                    () -> s.autoPearl = !s.autoPearl
+                    () -> s.autoPearl =
+                        !s.autoPearl
                 );
 
                 option(
@@ -206,13 +186,14 @@ public class MaceMenuScreen extends Screen {
 
                     x, y + 50,
 
-                    () -> s.autoSpear = !s.autoSpear
+                    () -> s.autoSpear =
+                        !s.autoSpear
                 );
 
                 option(
 
                     "Spear Range: §b" +
-                    s.spearDistance + " blocks",
+                    s.spearDistance,
 
                     x, y + 75,
 
@@ -222,7 +203,8 @@ public class MaceMenuScreen extends Screen {
                 option(
 
                     "Pearl Delay: §e" +
-                    s.pearlDelayTicks + " ticks",
+                    s.pearlDelayTicks +
+                    " ticks",
 
                     x, y + 100,
 
@@ -230,11 +212,14 @@ public class MaceMenuScreen extends Screen {
                 );
             }
 
+            // TARGETS
+
             case 2 -> {
 
                 option(
 
-                    "Target: §d" + s.targetMode,
+                    "Target: §d" +
+                    s.targetMode,
 
                     x, y,
 
@@ -244,7 +229,8 @@ public class MaceMenuScreen extends Screen {
                 option(
 
                     "Range: §b" +
-                    s.detectionRange + " blocks",
+                    s.detectionRange +
+                    " blocks",
 
                     x, y + 25,
 
@@ -258,21 +244,34 @@ public class MaceMenuScreen extends Screen {
 
                     x, y + 50,
 
-                    () -> s.targetLock = !s.targetLock
+                    () -> s.targetLock =
+                        !s.targetLock
                 );
 
                 option(
 
-                    "Smart Elytra: " +
-                    state(s.smartElytra),
+                    "Smart Aim: " +
+                    state(s.smartAim),
 
                     x, y + 75,
 
-                    () -> s.smartElytra = !s.smartElytra
+                    () -> s.smartAim =
+                        !s.smartAim
                 );
 
-                startButton(x, y + 100);
+                option(
+
+                    "Prediction: " +
+                    state(s.prediction),
+
+                    x, y + 100,
+
+                    () -> s.prediction =
+                        !s.prediction
+                );
             }
+
+            // WIND BURST AND GLIDE
 
             case 3 -> {
 
@@ -290,7 +289,8 @@ public class MaceMenuScreen extends Screen {
                 option(
 
                     "Burst Height: §b" +
-                    s.burstHeight + " blocks",
+                    s.burstHeight +
+                    " blocks",
 
                     x, y + 25,
 
@@ -305,7 +305,9 @@ public class MaceMenuScreen extends Screen {
 
                         ? "§a0ms INSTANT"
 
-                        : "§e" + s.repeatDelay + "ms"),
+                        : "§e" +
+                          s.repeatDelay +
+                          "ms"),
 
                     x, y + 50,
 
@@ -319,26 +321,30 @@ public class MaceMenuScreen extends Screen {
 
                     x, y + 75,
 
-                    () -> s.autoRepeat = !s.autoRepeat
+                    () -> s.autoRepeat =
+                        !s.autoRepeat
                 );
 
                 startButton(x, y + 100);
             }
 
+            // SETTINGS
+
             case 4 -> {
 
                 option(
 
-                    "Mode: §d" + s.combatMode,
+                    "Mode: §d" +
+                    s.combatMode,
 
                     x, y,
 
                     s::cycleCombatMode
                 );
 
-                option(
+                small(
 
-                    "Flight Height: §b" +
+                    "Height: §b" +
                     s.flightHeight,
 
                     x, y + 25,
@@ -346,48 +352,82 @@ public class MaceMenuScreen extends Screen {
                     s::cycleHeight
                 );
 
-                option(
+                small(
 
-                    "Rocket Delay: §e" +
-                    s.fireworkDelay + "ms",
+                    "Rocket: §e" +
+                    s.fireworkDelay,
 
-                    x, y + 50,
+                    x + 98, y + 25,
 
                     s::cycleDelay
                 );
 
-                smallOption(
+                small(
 
                     "Chest: " +
                     state(s.autoChestplate),
 
-                    x, y + 75,
+                    x, y + 50,
 
                     () -> s.autoChestplate =
                         !s.autoChestplate
                 );
 
-                smallOption(
+                small(
 
                     "Mace: " +
                     state(s.autoMace),
 
-                    x + 98, y + 75,
+                    x + 98, y + 50,
 
-                    () -> s.autoMace = !s.autoMace
+                    () -> s.autoMace =
+                        !s.autoMace
                 );
 
-                option(
+                small(
 
-                    "Elytra Rockets: " +
+                    "Glide: " +
+                    state(s.smartElytra),
+
+                    x, y + 75,
+
+                    () -> s.smartElytra =
+                        !s.smartElytra
+                );
+
+                small(
+
+                    "Rockets: " +
                     state(s.fireworkBoost),
 
-                    x, y + 100,
+                    x + 98, y + 75,
 
                     () -> s.fireworkBoost =
                         !s.fireworkBoost
                 );
+
+                small(
+
+                    "Pitch: §b" +
+                    s.glidePitch,
+
+                    x, y + 100,
+
+                    s::cycleGlidePitch
+                );
+
+                small(
+
+                    "Glide B: §b" +
+                    s.glideDistance,
+
+                    x + 98, y + 100,
+
+                    s::cycleGlideDistance
+                );
             }
+
+            // PRACTICE
 
             case 5 -> {
 
@@ -421,6 +461,8 @@ public class MaceMenuScreen extends Screen {
                 startButton(x, y + 100);
             }
 
+            // VISUALS
+
             case 6 -> {
 
                 option(
@@ -430,7 +472,8 @@ public class MaceMenuScreen extends Screen {
 
                     x, y,
 
-                    () -> s.particles = !s.particles
+                    () -> s.particles =
+                        !s.particles
                 );
 
                 option(
@@ -440,24 +483,44 @@ public class MaceMenuScreen extends Screen {
 
                     x, y + 25,
 
-                    () -> s.animation = !s.animation
+                    () -> s.animation =
+                        !s.animation
                 );
             }
         }
     }
 
-    private void selectMethod(
-        BotSettings.Method method
+    private void methodButton(
+
+        String name,
+
+        BotSettings.Method method,
+
+        int x,
+
+        int y
+
     ) {
 
-        if (s.enabled) {
+        button(
 
-            CombatManager.stop();
-        }
+            name + ": " +
+            state(s.method == method),
 
-        s.method = method;
+            x, y, 190,
 
-        setupButtons();
+            () -> {
+
+                if (s.enabled) {
+
+                    CombatManager.stop();
+                }
+
+                s.method = method;
+
+                setupButtons();
+            }
+        );
     }
 
     private void command(String command) {
@@ -527,7 +590,7 @@ public class MaceMenuScreen extends Screen {
         );
     }
 
-    private void smallOption(
+    private void small(
 
         String name,
 
@@ -578,13 +641,7 @@ public class MaceMenuScreen extends Screen {
 
             ).dimensions(
 
-                x,
-
-                y,
-
-                w,
-
-                20
+                x, y, w, 20
 
             ).build()
         );
@@ -651,8 +708,6 @@ public class MaceMenuScreen extends Screen {
 
         labels(context);
     }
-
-    // ANIMATED BACKGROUND
 
     private void background(
 
@@ -763,8 +818,6 @@ public class MaceMenuScreen extends Screen {
         }
     }
 
-    // PARTICLES
-
     private void particles(
 
         DrawContext c,
@@ -854,8 +907,6 @@ public class MaceMenuScreen extends Screen {
         }
     }
 
-    // PREMIUM PANEL
-
     private void panel(
 
         DrawContext c,
@@ -865,7 +916,6 @@ public class MaceMenuScreen extends Screen {
     ) {
 
         int x = px;
-
         int y = py;
 
         c.fill(
@@ -1063,7 +1113,6 @@ public class MaceMenuScreen extends Screen {
         );
 
         if (tab == 0 ||
-            tab == 2 ||
             tab == 3 ||
             tab == 5) {
 
@@ -1086,8 +1135,6 @@ public class MaceMenuScreen extends Screen {
         }
     }
 
-    // LABELS
-
     private void labels(DrawContext c) {
 
         c.drawCenteredTextWithShadow(
@@ -1107,7 +1154,7 @@ public class MaceMenuScreen extends Screen {
 
             textRenderer,
 
-            "PREMIUM | V2.0",
+            "PREMIUM | V2.1",
 
             px + W / 2,
 
@@ -1118,7 +1165,7 @@ public class MaceMenuScreen extends Screen {
 
         String title = switch (tab) {
 
-            case 1 -> "SPEAR MACE BOT";
+            case 1 -> "SPEAR AND PEARL";
 
             case 2 -> "SMART TARGETS";
 
@@ -1188,7 +1235,8 @@ public class MaceMenuScreen extends Screen {
 
                 c,
 
-                "Attack attempts: " + s.smashCount,
+                "Attack attempts: " +
+                s.smashCount,
 
                 129,
 
@@ -1199,7 +1247,8 @@ public class MaceMenuScreen extends Screen {
 
                 c,
 
-                "Burst detections: " + s.chainCount,
+                "Burst detections: " +
+                s.chainCount,
 
                 142,
 
@@ -1210,7 +1259,8 @@ public class MaceMenuScreen extends Screen {
 
                 c,
 
-                "Pearl launches: " + s.launchCount,
+                "Pearl launches: " +
+                s.launchCount,
 
                 155,
 
