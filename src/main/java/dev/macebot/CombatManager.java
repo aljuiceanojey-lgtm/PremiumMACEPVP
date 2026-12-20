@@ -32,8 +32,8 @@ public final class CombatManager {
     }
 
     /*
-     * MACEPVP BOT V2.3
-     * CLEAN COMBAT CONTROLLER
+     * MACEPVP BOT V3.0
+     * PRO SPEAR CONTROLLER
      */
 
     private static final BotSettings s =
@@ -51,13 +51,13 @@ public final class CombatManager {
         TAKEOFF,
         CLIMB,
 
-        APPROACH,
+        TRACK,
         SPEAR,
-        SPEAR_CHECK,
+        LUNGE_CHECK,
         GLIDE,
 
         DIVE,
-        HIT,
+        STRIKE,
 
         BURST,
         RISE,
@@ -68,47 +68,57 @@ public final class CombatManager {
     private static State state = State.SEARCH;
 
     private static LivingEntity target;
+    private static LivingEntity trackedTarget;
 
     private static int ticks;
+    private static int flightTicks;
+
     private static int spearAttempts;
-    private static int spearFailures;
-    private static int spearWait;
-    private static int spearHold;
+    private static int spearHoldTicks;
+    private static int spearRetry;
+    private static int spearBoosts;
+
     private static int failedLaunches;
-    private static int approachTime;
+    private static int glideCooldown;
+    private static int swapCooldown;
 
     private static double launchY;
-    private static double hitY;
+    private static double attackY;
+
     private static double previousSpeed;
 
-    private static long lastHit;
+    private static double lastTargetX;
+    private static double lastTargetZ;
+
+    private static double targetMotionX;
+    private static double targetMotionZ;
+
+    private static long lastAttack;
     private static long lastRocket;
 
-    private static boolean boosted;
     private static boolean chaining;
-    private static boolean forward;
-    private static boolean spearUnavailable;
+    private static boolean rocketUsed;
+    private static boolean forwardControlled;
 
-    private static final double CLOSE = 4.0;
+    private static final double CLOSE_RANGE = 3.8;
 
-    private static final double MIN_HEIGHT = 4.5;
+    private static final double MIN_LUNGE_HEIGHT = 3.0;
 
-    private static final int MAX_SPEARS = 12;
+    private static final double GLIDE_HEIGHT = 5.5;
 
-    private static final int MAX_FAILURES = 3;
+    private static final int MAX_FLIGHT_TICKS = 280;
+
+    private static final int MAX_LUNGE_ATTEMPTS = 16;
 
     /*
-     * START AND STOP
+     * PUBLIC CONTROLS
      */
 
     public static void toggle() {
 
         if (s.enabled) {
-
             stop();
-
         } else {
-
             start();
         }
     }
@@ -119,97 +129,92 @@ public final class CombatManager {
                 MinecraftClient.getInstance();
 
         if (mc.player == null || mc.world == null) {
-
             return;
         }
 
-        release(mc);
+        releaseForward(mc);
 
         s.enabled = true;
 
         target = null;
+        trackedTarget = null;
 
         ticks = 0;
 
         failedLaunches = 0;
 
-        lastHit = 0;
-
+        lastAttack = 0;
         lastRocket = 0;
 
         chaining = false;
 
-        boosted = false;
-
-        resetSpear();
+        resetFlight();
 
         state = State.SEARCH;
 
-        s.status = "SEARCHING";
+        s.status = "PRO SEARCH";
     }
 
     public static void stop() {
 
-        release(MinecraftClient.getInstance());
+        releaseForward(MinecraftClient.getInstance());
 
         s.enabled = false;
 
         target = null;
+        trackedTarget = null;
 
-        ticks = 0;
-
-        chaining = false;
-
-        boosted = false;
-
-        resetSpear();
+        resetFlight();
 
         state = State.SEARCH;
+
+        ticks = 0;
 
         s.status = "STOPPED";
     }
 
-    private static void error(String message) {
+    private static void fail(String message) {
 
         stop();
 
         s.status = message;
     }
 
+    private static void resetFlight() {
+
+        flightTicks = 0;
+
+        spearAttempts = 0;
+        spearHoldTicks = 0;
+        spearRetry = 0;
+        spearBoosts = 0;
+
+        glideCooldown = 0;
+        swapCooldown = 0;
+
+        previousSpeed = 0;
+
+        rocketUsed = false;
+    }
+
     private static void change(State next) {
 
-        release(MinecraftClient.getInstance());
+        releaseForward(
+                MinecraftClient.getInstance()
+        );
 
         state = next;
 
         ticks = 0;
     }
 
-    private static void resetSpear() {
-
-        spearAttempts = 0;
-
-        spearFailures = 0;
-
-        spearWait = 0;
-
-        spearHold = 0;
-
-        approachTime = 0;
-
-        previousSpeed = 0;
-
-        spearUnavailable = false;
-    }
-
     /*
-     * MAIN TICK
+     * MAIN CONTROLLER
      */
 
     public static void tick(MinecraftClient mc) {
 
         if (!s.enabled) {
-
             return;
         }
 
@@ -226,21 +231,21 @@ public final class CombatManager {
 
         if (!p.isAlive()) {
 
-            error("PLAYER DEAD");
+            fail("PLAYER DEAD");
 
             return;
         }
 
         if (p.getHealth() <= 6.0F) {
 
-            error("LOW HEALTH");
+            fail("LOW HEALTH");
 
             return;
         }
 
         if (mc.currentScreen != null) {
 
-            release(mc);
+            releaseForward(mc);
 
             s.status = "PAUSED";
 
@@ -249,9 +254,16 @@ public final class CombatManager {
 
         ticks++;
 
-        if (spearWait > 0) {
+        if (spearRetry > 0) {
+            spearRetry--;
+        }
 
-            spearWait--;
+        if (glideCooldown > 0) {
+            glideCooldown--;
+        }
+
+        if (swapCooldown > 0) {
+            swapCooldown--;
         }
 
         if (state != State.SEARCH
@@ -260,8 +272,6 @@ public final class CombatManager {
             if (!valid(mc, target)) {
 
                 target = nearest(mc);
-
-                resetSpear();
 
                 if (target == null) {
 
@@ -279,27 +289,51 @@ public final class CombatManager {
             }
         }
 
+        /*
+         * Reacquire only when target lock
+         * is disabled.
+         */
+
         if (!s.targetLock
                 && target != null
-                && state != State.HIT
-                && state != State.BURST) {
+                && ticks % 4 == 0
+                && state != State.STRIKE
+                && state != State.BURST
+                && state != State.LUNGE_CHECK) {
 
-            LivingEntity next = nearest(mc);
+            LivingEntity candidate = nearest(mc);
 
-            if (next != null && next != target) {
+            if (candidate != null) {
 
-                target = next;
-
-                resetSpear();
+                target = candidate;
             }
         }
 
-        if (state == State.APPROACH
-                || state == State.GLIDE
-                || state == State.SPEAR
-                || state == State.SPEAR_CHECK) {
+        if (target != null) {
 
-            approachTime++;
+            updateTracking();
+        }
+
+        /*
+         * Track actual time holding spear.
+         */
+
+        if (isSpear(p.getMainHandStack())) {
+
+            spearHoldTicks++;
+
+        } else {
+
+            spearHoldTicks = 0;
+        }
+
+        if (state == State.TRACK
+                || state == State.SPEAR
+                || state == State.LUNGE_CHECK
+                || state == State.GLIDE
+                || state == State.DIVE) {
+
+            flightTicks++;
         }
 
         switch (state) {
@@ -332,16 +366,16 @@ public final class CombatManager {
                 climb(mc, p);
                 break;
 
-            case APPROACH:
-                approach(mc, p);
+            case TRACK:
+                track(mc, p);
                 break;
 
             case SPEAR:
                 spear(mc, p);
                 break;
 
-            case SPEAR_CHECK:
-                checkSpear(mc, p);
+            case LUNGE_CHECK:
+                checkLunge(mc, p);
                 break;
 
             case GLIDE:
@@ -352,8 +386,8 @@ public final class CombatManager {
                 dive(mc, p);
                 break;
 
-            case HIT:
-                hit(mc, p);
+            case STRIKE:
+                strike(mc, p);
                 break;
 
             case BURST:
@@ -371,25 +405,26 @@ public final class CombatManager {
     }
 
     /*
-     * SEARCH FOR TARGET
+     * TARGET SEARCH
      */
 
-    private static void search(MinecraftClient mc) {
+    private static void search(
+            MinecraftClient mc
+    ) {
 
-        s.status = "SEARCHING";
+        s.status = "FINDING TARGET";
 
         target = nearest(mc);
 
         if (target == null) {
-
             return;
         }
 
-        resetSpear();
+        updateTracking();
 
         chaining = false;
 
-        boosted = false;
+        resetFlight();
 
         change(State.PREPARE);
     }
@@ -398,8 +433,7 @@ public final class CombatManager {
             MinecraftClient mc
     ) {
 
-        if (mc.world == null || mc.player == null) {
-
+        if (mc.player == null || mc.world == null) {
             return null;
         }
 
@@ -407,7 +441,7 @@ public final class CombatManager {
 
         LivingEntity best = null;
 
-        double bestDistance = Double.MAX_VALUE;
+        double bestScore = Double.MAX_VALUE;
 
         Box area = p.getBoundingBox().expand(
                 s.detectionRange,
@@ -423,7 +457,6 @@ public final class CombatManager {
                 )) {
 
             if (!valid(mc, entity)) {
-
                 continue;
             }
 
@@ -431,17 +464,22 @@ public final class CombatManager {
 
             double dz = entity.getZ() - p.getZ();
 
-            double distance = dx * dx + dz * dz;
+            double horizontal = dx * dx + dz * dz;
 
-            if (distance >
+            if (horizontal >
                     s.detectionRange * s.detectionRange) {
 
                 continue;
             }
 
-            if (distance < bestDistance) {
+            double dy = entity.getY() - p.getY();
 
-                bestDistance = distance;
+            double score = horizontal
+                    + dy * dy * 0.20;
+
+            if (score < bestScore) {
+
+                bestScore = score;
 
                 best = entity;
             }
@@ -463,8 +501,8 @@ public final class CombatManager {
         }
 
         if (entity == mc.player
-                || !entity.isAlive()
                 || entity.isRemoved()
+                || !entity.isAlive()
                 || entity.isInvisible()) {
 
             return false;
@@ -476,6 +514,11 @@ public final class CombatManager {
             return false;
         }
 
+        if (mc.player.isTeammate(entity)) {
+
+            return false;
+        }
+
         if (entity instanceof PlayerEntity) {
 
             PlayerEntity player =
@@ -483,11 +526,6 @@ public final class CombatManager {
 
             if (player.isCreative()
                     || player.isSpectator()) {
-
-                return false;
-            }
-
-            if (mc.player.isTeammate(player)) {
 
                 return false;
             }
@@ -506,7 +544,58 @@ public final class CombatManager {
     }
 
     /*
-     * PREPARE COMBAT
+     * SMOOTH MOVEMENT TRACKING
+     */
+
+    private static void updateTracking() {
+
+        if (target == null) {
+            return;
+        }
+
+        if (trackedTarget != target) {
+
+            trackedTarget = target;
+
+            lastTargetX = target.getX();
+            lastTargetZ = target.getZ();
+
+            targetMotionX = 0;
+            targetMotionZ = 0;
+
+            return;
+        }
+
+        double dx = target.getX() - lastTargetX;
+
+        double dz = target.getZ() - lastTargetZ;
+
+        lastTargetX = target.getX();
+
+        lastTargetZ = target.getZ();
+
+        /*
+         * Ignore large teleport corrections.
+         */
+
+        if (Math.abs(dx) > 3.0
+                || Math.abs(dz) > 3.0) {
+
+            targetMotionX = 0;
+            targetMotionZ = 0;
+
+            return;
+        }
+
+        targetMotionX =
+                targetMotionX * 0.55 + dx * 0.45;
+
+        targetMotionZ =
+                targetMotionZ * 0.55 + dz * 0.45;
+    }
+
+    /*
+     * PREPARATION
      */
 
     private static void prepare(
@@ -518,33 +607,25 @@ public final class CombatManager {
 
         if (find(p, Items.MACE) < 0) {
 
-            error("NEED MACE");
+            fail("NEED MACE");
 
             return;
         }
 
-        resetSpear();
-
-        boosted = false;
-
-        chaining = false;
+        resetFlight();
 
         if (!p.isOnGround()) {
 
-            change(State.APPROACH);
+            change(State.TRACK);
 
             return;
         }
-
-        /*
-         * CLASSIC METHOD
-         */
 
         if (s.method == BotSettings.Method.ELYTRA) {
 
             if (!hasElytra(p)) {
 
-                error("NEED ELYTRA");
+                fail("NEED ELYTRA");
 
                 return;
             }
@@ -553,7 +634,7 @@ public final class CombatManager {
                     && find(p, Items.FIREWORK_ROCKET)
                     < 0) {
 
-                error("NEED ROCKETS");
+                fail("NEED ROCKETS");
 
                 return;
             }
@@ -567,27 +648,33 @@ public final class CombatManager {
             return;
         }
 
-        /*
-         * PEARL METHODS
-         */
-
         if (!s.autoPearl || !s.autoWindCharge) {
 
-            error("ENABLE PEARL + WIND");
+            fail("ENABLE PEARL WIND");
 
             return;
         }
 
         if (find(p, Items.ENDER_PEARL) < 0) {
 
-            error("NEED PEARL");
+            fail("NEED PEARL");
 
             return;
         }
 
         if (find(p, Items.WIND_CHARGE) < 0) {
 
-            error("NEED WIND CHARGE");
+            fail("NEED WIND CHARGE");
+
+            return;
+        }
+
+        if (s.method == BotSettings.Method.SPEAR
+                && s.autoSpear
+                && distance(p) > CLOSE_RANGE
+                && findSpear(p) < 0) {
+
+            fail("NEED SPEAR");
 
             return;
         }
@@ -601,7 +688,7 @@ public final class CombatManager {
     }
 
     /*
-     * THROW PEARL STRAIGHT UP
+     * UPWARD PEARL
      */
 
     private static void pearl(
@@ -613,7 +700,7 @@ public final class CombatManager {
 
         if (slot < 0) {
 
-            error("NO PEARL");
+            fail("NO PEARL");
 
             return;
         }
@@ -625,14 +712,15 @@ public final class CombatManager {
             return;
         }
 
-        select(p, slot);
+        faceTarget(p);
 
         p.setPitch(-90.0F);
 
+        select(p, slot);
+
         s.status = "PEARL UP";
 
-        if (ticks < 4) {
-
+        if (ticks < 3) {
             return;
         }
 
@@ -652,14 +740,14 @@ public final class CombatManager {
             return;
         }
 
-        if (ticks > 60) {
+        if (ticks > 80) {
 
-            error("PEARL FAILED");
+            fail("PEARL FAILED");
         }
     }
 
     /*
-     * THROW WIND CHARGE UP
+     * UPWARD WIND CHARGE
      */
 
     private static void wind(
@@ -671,30 +759,31 @@ public final class CombatManager {
 
         if (slot < 0) {
 
-            error("NO WIND CHARGE");
+            fail("NO WIND CHARGE");
 
             return;
         }
-
-        select(p, slot);
 
         p.setPitch(-90.0F);
 
+        select(p, slot);
+
         s.status = "WIND UP";
 
-        if (ticks < Math.max(1, s.pearlDelayTicks)) {
+        if (ticks < Math.max(
+                1,
+                s.pearlDelayTicks
+        )) {
 
             return;
         }
 
-        if (!cooling(p, slot)) {
+        if (!cooling(p, slot)
+                && use(mc, p, slot)) {
 
-            if (use(mc, p, slot)) {
+            change(State.WAIT_LAUNCH);
 
-                change(State.WAIT_LAUNCH);
-
-                return;
-            }
+            return;
         }
 
         if (ticks > 15) {
@@ -704,7 +793,7 @@ public final class CombatManager {
     }
 
     /*
-     * WAIT FOR AIRBORNE TELEPORT
+     * EARLY SPEAR LOAD
      */
 
     private static void waitLaunch(
@@ -712,15 +801,11 @@ public final class CombatManager {
             ClientPlayerEntity p
     ) {
 
-        s.status = "WAIT LAUNCH";
-
-        /*
-         * Load spear early for distant targets.
-         */
+        double d = distance(p);
 
         if (s.method == BotSettings.Method.SPEAR
                 && s.autoSpear
-                && distance(p) > CLOSE) {
+                && d > CLOSE_RANGE) {
 
             int slot = findSpear(p);
 
@@ -729,9 +814,17 @@ public final class CombatManager {
                 select(p, slot);
             }
 
+            aimSpear(p);
+
+            s.status = "PRELOAD SPEAR";
+
         } else {
 
             mace(p);
+
+            faceTarget(p);
+
+            s.status = "WAIT LAUNCH";
         }
 
         if (!p.isOnGround()
@@ -741,7 +834,7 @@ public final class CombatManager {
 
             s.launchCount++;
 
-            change(State.APPROACH);
+            change(State.TRACK);
 
             return;
         }
@@ -752,7 +845,7 @@ public final class CombatManager {
 
             if (failedLaunches >= 2) {
 
-                error("LAUNCH FAILED");
+                fail("LAUNCH FAILED");
 
                 return;
             }
@@ -774,7 +867,7 @@ public final class CombatManager {
 
         equipElytra(mc, p);
 
-        face(p);
+        faceTarget(p);
 
         p.setPitch(-55.0F);
 
@@ -805,10 +898,6 @@ public final class CombatManager {
         }
     }
 
-    /*
-     * CLASSIC ROCKET CLIMB
-     */
-
     private static void climb(
             MinecraftClient mc,
             ClientPlayerEntity p
@@ -835,7 +924,7 @@ public final class CombatManager {
             return;
         }
 
-        face(p);
+        faceTarget(p);
 
         if (s.combatMode
                 == BotSettings.CombatMode.HIGH_DAMAGE) {
@@ -847,12 +936,9 @@ public final class CombatManager {
             p.setPitch(-55.0F);
         }
 
-        if (!boosted && s.fireworkBoost) {
+        if (!rocketUsed && s.fireworkBoost) {
 
-            if (rocket(mc, p)) {
-
-                boosted = true;
-            }
+            rocketUsed = rocket(mc, p);
         }
 
         if (p.getY() - launchY >= s.flightHeight
@@ -863,10 +949,10 @@ public final class CombatManager {
     }
 
     /*
-     * CHOOSE COMBAT METHOD
+     * PRO TARGET TRACKING
      */
 
-    private static void approach(
+    private static void track(
             MinecraftClient mc,
             ClientPlayerEntity p
     ) {
@@ -882,11 +968,14 @@ public final class CombatManager {
 
         double h = height(p);
 
-        s.status = "TARGET " + (int) d + "M";
+        s.status = "LOCK "
+                + (int) d + "M";
 
-        if (approachTime > 220) {
+        faceTarget(p);
 
-            startDive(mc, p);
+        if (flightTicks > MAX_FLIGHT_TICKS) {
+
+            change(State.RECOVER);
 
             return;
         }
@@ -897,7 +986,7 @@ public final class CombatManager {
 
         if (s.method == BotSettings.Method.PEARL) {
 
-            startDive(mc, p);
+            beginDive(mc, p);
 
             return;
         }
@@ -917,7 +1006,7 @@ public final class CombatManager {
 
             } else {
 
-                startDive(mc, p);
+                beginDive(mc, p);
             }
 
             return;
@@ -929,32 +1018,30 @@ public final class CombatManager {
 
         if (s.method == BotSettings.Method.ELYTRA) {
 
-            if (h > 4.0 && hasElytra(p)) {
+            if (hasElytra(p) && h > 4.0) {
 
                 change(State.GLIDE);
 
             } else {
 
-                startDive(mc, p);
+                beginDive(mc, p);
             }
 
             return;
         }
 
         /*
-         * METHOD 1 SMART SPEAR
+         * PRO SPEAR
          */
 
-        if (closeEnough(p)) {
+        if (readyForMace(p)) {
 
-            startDive(mc, p);
+            beginDive(mc, p);
 
             return;
         }
 
         if (canSpear(p)) {
-
-            spearHold = 0;
 
             change(State.SPEAR);
 
@@ -963,68 +1050,84 @@ public final class CombatManager {
 
         if (s.smartElytra
                 && hasElytra(p)
-                && h > 5.0
-                && d > s.glideDistance) {
+                && h > GLIDE_HEIGHT
+                && d > CLOSE_RANGE) {
 
             change(State.GLIDE);
 
         } else {
 
-            startDive(mc, p);
+            beginDive(mc, p);
         }
     }
 
     /*
-     * SMART SPEAR DISTANCE
+     * SMART MACE DECISION
      */
 
-    private static boolean closeEnough(
+    private static boolean readyForMace(
             ClientPlayerEntity p
     ) {
 
         double d = distance(p);
 
-        if (d <= CLOSE) {
+        if (d <= CLOSE_RANGE) {
 
             return true;
         }
 
-        if (height(p) <= MIN_HEIGHT
-                && p.getVelocity().y <= 0) {
-
-            return true;
-        }
+        double speed = closingSpeed(p);
 
         /*
-         * Existing momentum may already
-         * carry us to the target.
+         * Only skip spear when the existing
+         * motion is already carrying us close.
          */
 
-        double speed = towardSpeed(p);
-
-        if (speed > 0.4
-                && d - speed * 3.0 <= CLOSE) {
+        if (d < 7.0
+                && speed > 0.55
+                && d - speed * 2.5 < 3.0) {
 
             return true;
         }
 
-        return approachTime > 220;
+        return false;
     }
 
     private static boolean canSpear(
             ClientPlayerEntity p
     ) {
 
-        return s.method == BotSettings.Method.SPEAR
-                && s.autoSpear
-                && !spearUnavailable
-                && findSpear(p) >= 0
-                && spearAttempts < MAX_SPEARS
-                && spearFailures < MAX_FAILURES;
+        if (s.method != BotSettings.Method.SPEAR) {
+
+            return false;
+        }
+
+        if (!s.autoSpear || findSpear(p) < 0) {
+
+            return false;
+        }
+
+        if (spearAttempts >= MAX_LUNGE_ATTEMPTS) {
+
+            return false;
+        }
+
+        if (flightTicks >= MAX_FLIGHT_TICKS) {
+
+            return false;
+        }
+
+        if (height(p) < MIN_LUNGE_HEIGHT
+                && p.getVelocity().y < 0) {
+
+            return false;
+        }
+
+        return true;
     }
 
     /*
-     * SMART MULTI-SPEAR
+     * PRO MULTI-SPEAR
      */
 
     private static void spear(
@@ -1039,18 +1142,31 @@ public final class CombatManager {
             return;
         }
 
-        if (closeEnough(p)) {
+        double d = distance(p);
 
-            startDive(mc, p);
+        double h = height(p);
+
+        if (readyForMace(p)) {
+
+            beginDive(mc, p);
 
             return;
         }
 
         if (!canSpear(p)) {
 
-            spearUnavailable = true;
+            if (s.smartElytra
+                    && hasElytra(p)
+                    && h > GLIDE_HEIGHT
+                    && d > CLOSE_RANGE
+                    && flightTicks < MAX_FLIGHT_TICKS) {
 
-            change(State.APPROACH);
+                change(State.GLIDE);
+
+            } else {
+
+                beginDive(mc, p);
+            }
 
             return;
         }
@@ -1059,53 +1175,59 @@ public final class CombatManager {
 
         if (slot < 0) {
 
-            spearUnavailable = true;
-
-            change(State.APPROACH);
+            change(State.TRACK);
 
             return;
         }
 
-        select(p, slot);
+        /*
+         * Do not repeatedly switch weapons.
+         */
 
-        double d = distance(p);
+        if (!isSpear(p.getMainHandStack())) {
 
-        double h = height(p);
+            select(p, slot);
 
-        face(p);
+            spearHoldTicks = 0;
+        }
 
-        float progress =
+        aimSpear(p);
+
+        float charge =
                 p.getAttackCooldownProgress(0.0F);
 
         int percent = Math.min(
                 100,
-                (int) (progress * 100)
+                (int) (charge * 100)
         );
+
+        boolean loaded =
+                charge >= 0.99F
+                && spearHoldTicks >= 3
+                && spearRetry == 0
+                && !cooling(p, slot);
 
         s.status = "SPEAR "
                 + percent + "% "
                 + (int) d + "M";
 
-        boolean ready =
-                progress >= 0.99F
-                && !cooling(p, slot)
-                && spearWait == 0;
-
         /*
-         * Wait for actual spear recharge.
+         * GLIDE WHILE RECHARGING.
+         * Never replace spear with mace
+         * simply because charge is not ready.
          */
 
-        if (!ready) {
-
-            spearHold = 0;
+        if (!loaded) {
 
             if (d > s.spearDistance
-                    && h > 6.0
+                    && h > GLIDE_HEIGHT
+                    && p.getVelocity().y < -0.25
                     && s.smartElytra
+                    && s.autoChestplate
                     && hasElytra(p)
-                    && p.getVelocity().y < 0) {
+                    && glideCooldown == 0) {
 
-                release(mc);
+                releaseForward(mc);
 
                 equipElytra(mc, p);
 
@@ -1113,97 +1235,117 @@ public final class CombatManager {
 
                 if (p.isGliding()) {
 
-                    glideAim(p);
-
-                } else {
-
-                    p.setPitch(5.0F);
+                    aimGlide(p);
                 }
 
-            } else {
-
-                spearAim(p);
+            } else if (!p.isGliding()) {
 
                 steer(mc, p);
             }
 
-            if (ticks > 80) {
+            if (ticks > 100) {
 
-                spearUnavailable = true;
+                if (hasElytra(p)
+                        && s.smartElytra
+                        && h > GLIDE_HEIGHT) {
 
-                change(State.APPROACH);
+                    change(State.GLIDE);
+
+                } else {
+
+                    beginDive(mc, p);
+                }
             }
 
             return;
         }
 
         /*
-         * Remove Elytra before spear action.
+         * Loaded spear:
+         * prepare a normal jab attempt.
          */
+
+        releaseForward(mc);
 
         if (wearingElytra(p)) {
 
-            if (!s.autoChestplate
-                    || !equipChest(mc, p)) {
+            if (!s.autoChestplate) {
 
-                spearUnavailable = true;
+                s.status = "ENABLE CHEST SWAP";
 
-                change(State.APPROACH);
+                if (ticks > 60) {
+
+                    change(State.RECOVER);
+                }
 
                 return;
             }
 
-            spearHold = 0;
+            if (!equipChest(mc, p)) {
+
+                if (findChest(p) < 0
+                        && swapCooldown == 0) {
+
+                    fail("NEED CHESTPLATE");
+                }
+
+                return;
+            }
+
+            glideCooldown = 8;
 
             return;
         }
 
         if (p.isGliding()) {
 
-            if (ticks > 80) {
+            if (ticks > 100) {
 
-                spearUnavailable = true;
-
-                change(State.APPROACH);
+                change(State.RECOVER);
             }
 
             return;
         }
 
-        release(mc);
-
-        spearAim(p);
-
-        spearHold++;
-
-        if (spearHold < 2) {
-
-            return;
-        }
-
         /*
-         * Final distance check.
-         * Never intentionally Lunge when close.
+         * Keep the spear selected while
+         * the armor swap completes.
          */
 
-        if (closeEnough(p)) {
-
-            startDive(mc, p);
+        if (swapCooldown > 0) {
 
             return;
         }
 
-        previousSpeed = towardSpeed(p);
+        if (!isSpear(p.getMainHandStack())) {
+
+            return;
+        }
+
+        if (!aligned(p, 12.0F)) {
+
+            s.status = "ALIGNING SPEAR";
+
+            return;
+        }
+
+        if (readyForMace(p)) {
+
+            beginDive(mc, p);
+
+            return;
+        }
+
+        previousSpeed = closingSpeed(p);
 
         spearAttempts++;
 
-        spearHold = 0;
-
-        s.status = "LUNGE "
+        s.status = "LUNGE #"
                 + spearAttempts;
 
         /*
-         * Normal attack key input.
+         * Normal Minecraft jab input.
+         * No cooldown bypass.
          */
 
         KeyBinding.onKeyPressed(
@@ -1212,14 +1354,16 @@ public final class CombatManager {
                 )
         );
 
-        change(State.SPEAR_CHECK);
+        spearRetry = 6;
+
+        change(State.LUNGE_CHECK);
     }
 
     /*
-     * CHECK SPEAR MOVEMENT
+     * CONTINUOUS LUNGE CHECK
      */
 
-    private static void checkSpear(
+    private static void checkLunge(
             MinecraftClient mc,
             ClientPlayerEntity p
     ) {
@@ -1231,51 +1375,49 @@ public final class CombatManager {
             return;
         }
 
-        if (closeEnough(p)) {
+        aimSpear(p);
 
-            startDive(mc, p);
+        double d = distance(p);
+
+        double speed = closingSpeed(p);
+
+        s.status = "CHASE "
+                + (int) d + "M";
+
+        if (readyForMace(p)) {
+
+            beginDive(mc, p);
 
             return;
         }
-
-        spearAim(p);
-
-        s.status = "CHECK LUNGE";
-
-        double currentSpeed = towardSpeed(p);
 
         /*
-         * Detect an apparent forward boost.
+         * A speed increase is just an
+         * indication, not proof of Lunge.
          */
 
-        if (currentSpeed > previousSpeed + 0.20) {
+        if (speed > previousSpeed + 0.18) {
 
-            spearFailures = 0;
+            spearBoosts++;
 
-            spearWait = 4;
-
-            change(State.APPROACH);
+            change(State.SPEAR);
 
             return;
         }
 
-        if (ticks >= 6) {
+        /*
+         * Do not permanently disable spear
+         * after an unconfirmed attempt.
+         */
 
-            spearFailures++;
+        if (ticks >= 5) {
 
-            spearWait = 5;
-
-            if (spearFailures >= MAX_FAILURES) {
-
-                spearUnavailable = true;
-            }
-
-            change(State.APPROACH);
+            change(State.SPEAR);
         }
     }
 
     /*
-     * ELYTRA APPROACH
+     * CONTROLLED ELYTRA APPROACH
      */
 
     private static void glide(
@@ -1294,79 +1436,116 @@ public final class CombatManager {
 
         double h = height(p);
 
-        if (s.method == BotSettings.Method.PEARL) {
-
-            startDive(mc, p);
-
-            return;
-        }
-
-        if (h < 4.0
-                || ticks > 160
-                || approachTime > 220) {
-
-            startDive(mc, p);
-
-            return;
-        }
-
         s.status = "GLIDE "
                 + (int) d + "M";
 
-        if (s.method != BotSettings.Method.ELYTRA
-                && d <= s.glideDistance) {
+        if (s.method == BotSettings.Method.PEARL) {
 
-            startDive(mc, p);
+            beginDive(mc, p);
 
             return;
         }
 
-        if (!equipElytra(mc, p)) {
+        if (flightTicks > MAX_FLIGHT_TICKS
+                || ticks > 180) {
 
-            startDive(mc, p);
+            beginDive(mc, p);
 
             return;
+        }
+
+        if (h < 3.5) {
+
+            beginDive(mc, p);
+
+            return;
+        }
+
+        if (s.method == BotSettings.Method.SPEAR) {
+
+            if (readyForMace(p)) {
+
+                beginDive(mc, p);
+
+                return;
+            }
+
+            int slot = findSpear(p);
+
+            if (slot >= 0 && s.autoSpear) {
+
+                select(p, slot);
+            }
+
+            if (canSpear(p)
+                    && spearRetry == 0
+                    && spearHoldTicks >= 3
+                    && p.getAttackCooldownProgress(0.0F)
+                    >= 0.99F
+                    && !cooling(p, slot)) {
+
+                change(State.SPEAR);
+
+                return;
+            }
+        }
+
+        if (s.method == BotSettings.Method.GLIDE
+                && d <= s.glideDistance) {
+
+            beginDive(mc, p);
+
+            return;
+        }
+
+        if (!wearingElytra(p)) {
+
+            equipElytra(mc, p);
+
+            if (!hasElytra(p)) {
+
+                beginDive(mc, p);
+
+                return;
+            }
         }
 
         if (!p.isGliding()) {
 
-            face(p);
+            faceTarget(p);
 
-            p.setPitch(8.0F);
+            p.setPitch(6.0F);
 
             requestGlide(p);
 
-            if (ticks > 40) {
+            if (ticks > 45) {
 
-                startDive(mc, p);
+                beginDive(mc, p);
             }
 
             return;
         }
 
         /*
-         * CLASSIC DIVE
+         * CLASSIC ELYTRA + FIREWORK
          */
 
         if (s.method == BotSettings.Method.ELYTRA) {
 
-            aim(p, false);
+            aimMace(p, false);
 
             if (chaining
                     && s.fireworkBoost
-                    && !boosted
+                    && !rocketUsed
                     && h > 5.0
                     && p.getPitch() > 15.0F) {
 
-                if (rocket(mc, p)) {
-
-                    boosted = true;
-                }
+                rocketUsed = rocket(mc, p);
             }
 
             if (d < 8.0
                     || h < 10.0
-                    || ticks > 40) {
+                    || ticks > 45) {
 
                 change(State.DIVE);
             }
@@ -1374,70 +1553,19 @@ public final class CombatManager {
             return;
         }
 
-        /*
-         * METHOD 1 OR METHOD 3
-         */
-
-        glideAim(p);
-
-        if (s.method == BotSettings.Method.SPEAR
-                && canSpear(p)
-                && !closeEnough(p)) {
-
-            change(State.SPEAR);
-        }
+        aimGlide(p);
     }
 
     /*
-     * SLOW ELYTRA APPROACH
+     * SWITCH TO MACE
      */
 
-    private static void glideAim(
-            ClientPlayerEntity p
-    ) {
-
-        face(p);
-
-        Vec3d motion = p.getVelocity();
-
-        double speed = Math.sqrt(
-                motion.x * motion.x
-                        + motion.z * motion.z
-        );
-
-        float pitch = s.glidePitch;
-
-        if (speed > 1.1) {
-
-            pitch = 3.0F;
-        }
-
-        if (speed > 1.5) {
-
-            pitch = -8.0F;
-        }
-
-        if (height(p) < 6.0) {
-
-            pitch = Math.min(
-                    pitch,
-                    5.0F
-            );
-        }
-
-        p.setPitch(pitch);
-    }
-
-    /*
-     * START MACE ATTACK
-     */
-
-    private static void startDive(
+    private static void beginDive(
             MinecraftClient mc,
             ClientPlayerEntity p
     ) {
 
-        release(mc);
+        releaseForward(mc);
 
         if (s.method != BotSettings.Method.ELYTRA
                 && s.autoChestplate) {
@@ -1451,7 +1579,7 @@ public final class CombatManager {
     }
 
     /*
-     * MACE DIVE
+     * PRO MACE APPROACH
      */
 
     private static void dive(
@@ -1470,50 +1598,50 @@ public final class CombatManager {
 
         double h = height(p);
 
-        s.status = "DIVING "
+        s.status = "MACE LOCK "
                 + (int) d + "M";
 
         /*
-         * If opponent escapes,
-         * allow another spear approach.
+         * Target escaped:
+         * return to spear when possible.
          */
 
         if (s.method == BotSettings.Method.SPEAR
                 && canSpear(p)
-                && d > s.spearDistance + 2
-                && h > 9.0
-                && towardSpeed(p) < 0.3
-                && p.getVelocity().y > -0.7
-                && approachTime < 180
-                && ticks > 4) {
+                && d > 6.5
+                && h > 5.0
+                && closingSpeed(p) < 0.4
+                && ticks > 3) {
 
             change(State.SPEAR);
 
             return;
         }
 
-        aim(p, false);
+        aimMace(p, false);
 
         double fallSpeed = Math.max(
-                0,
+                0.0,
                 -p.getVelocity().y
         );
 
-        double swapHeight = MathHelper.clamp(
-                5.0 + fallSpeed * 2.5,
-                5.0,
-                14.0
+        double switchHeight = MathHelper.clamp(
+                6.5 + fallSpeed * 2.8,
+                6.5,
+                16.0
         );
 
         if (s.autoChestplate
-                && wearingElytra(p)
-                && d < 7.0
-                && h <= swapHeight) {
+                && wearingElytra(p)) {
 
-            equipChest(mc, p);
+            if (s.method != BotSettings.Method.ELYTRA
+                    || (d < 7.5 && h <= switchHeight)) {
+
+                equipChest(mc, p);
+            }
         }
 
-        if (h < 16.0
+        if (h < 18.0
                 || s.method != BotSettings.Method.ELYTRA) {
 
             mace(p);
@@ -1525,29 +1653,29 @@ public final class CombatManager {
 
         } else {
 
-            release(mc);
+            releaseForward(mc);
         }
 
         if (d < 4.5
-                && h < 5.0
+                && h < 5.5
                 && p.getVelocity().y < 0) {
 
-            change(State.HIT);
+            change(State.STRIKE);
 
             return;
         }
 
-        if (h < -2.0 || ticks > 200) {
+        if (h < -2.0 || ticks > 220) {
 
             change(State.RECOVER);
         }
     }
 
     /*
-     * MACE HIT
+     * FINAL MACE HIT
      */
 
-    private static void hit(
+    private static void strike(
             MinecraftClient mc,
             ClientPlayerEntity p
     ) {
@@ -1559,7 +1687,7 @@ public final class CombatManager {
             return;
         }
 
-        s.status = "AIMING SMASH";
+        s.status = "SMASH LOCK";
 
         if (s.autoChestplate) {
 
@@ -1568,7 +1696,16 @@ public final class CombatManager {
 
         mace(p);
 
-        aim(p, true);
+        aimMace(p, true);
+
+        if (distance(p) > 1.3) {
+
+            steer(mc, p);
+
+        } else {
+
+            releaseForward(mc);
+        }
 
         if (p.isGliding()) {
 
@@ -1584,7 +1721,7 @@ public final class CombatManager {
 
             if (ticks > 15) {
 
-                error("EQUIP MACE");
+                fail("EQUIP MACE");
             }
 
             return;
@@ -1617,7 +1754,7 @@ public final class CombatManager {
             return;
         }
 
-        if (!hitbox(p)) {
+        if (!canHit(p)) {
 
             if (ticks > 25 || height(p) < -1.5) {
 
@@ -1629,12 +1766,14 @@ public final class CombatManager {
 
         long now = System.currentTimeMillis();
 
-        if (now - lastHit < s.repeatDelay) {
+        if (now - lastAttack < s.repeatDelay) {
 
             return;
         }
 
-        hitY = p.getY();
+        releaseForward(mc);
+
+        attackY = p.getY();
 
         mc.interactionManager.attackEntity(
                 p,
@@ -1643,17 +1782,17 @@ public final class CombatManager {
 
         p.swingHand(Hand.MAIN_HAND);
 
-        lastHit = now;
+        lastAttack = now;
 
         s.smashCount++;
 
-        s.status = "SMASH";
+        s.status = "MACE SMASH";
 
         change(State.BURST);
     }
 
     /*
-     * WIND BURST DETECTION
+     * WIND BURST III
      */
 
     private static void burst(
@@ -1669,9 +1808,7 @@ public final class CombatManager {
 
             chaining = true;
 
-            boosted = false;
-
-            resetSpear();
+            resetFlight();
 
             s.chainCount++;
 
@@ -1686,16 +1823,14 @@ public final class CombatManager {
         }
     }
 
-    /*
-     * WIND BURST RISE
-     */
-
     private static void rise(
             MinecraftClient mc,
             ClientPlayerEntity p
     ) {
 
-        double gained = p.getY() - hitY;
+        double gained = p.getY() - attackY;
+
+        double d = distance(p);
 
         s.status = "BURST "
                 + (int) gained + "M";
@@ -1708,23 +1843,26 @@ public final class CombatManager {
         }
 
         /*
-         * Prepare next weapon early.
+         * Track target immediately after
+         * Wind Burst III launch.
          */
 
         if (s.method == BotSettings.Method.SPEAR
                 && s.autoSpear
-                && distance(p) > CLOSE
+                && d > CLOSE_RANGE
                 && findSpear(p) >= 0) {
 
             select(p, findSpear(p));
 
-            spearAim(p);
+            aimSpear(p);
+
+            s.status = "BURST PRELOAD";
 
         } else {
 
             mace(p);
 
-            face(p);
+            aimMace(p, false);
         }
 
         if (gained >= s.burstHeight
@@ -1732,12 +1870,12 @@ public final class CombatManager {
                 && p.getVelocity().y <= 0)
                 || ticks > 70) {
 
-            change(State.APPROACH);
+            change(State.TRACK);
         }
     }
 
     /*
-     * AUTOMATIC RECOVERY
+     * RECOVERY
      */
 
     private static void recover(
@@ -1745,7 +1883,7 @@ public final class CombatManager {
             ClientPlayerEntity p
     ) {
 
-        release(mc);
+        releaseForward(mc);
 
         s.status = "RECOVERING";
 
@@ -1753,9 +1891,9 @@ public final class CombatManager {
 
         if (!p.isOnGround()) {
 
-            if (ticks > 200) {
+            if (ticks > 220) {
 
-                error("RECOVERY TIMEOUT");
+                fail("RECOVERY TIMEOUT");
             }
 
             return;
@@ -1773,17 +1911,15 @@ public final class CombatManager {
             return;
         }
 
-        if (System.currentTimeMillis() - lastHit
+        if (System.currentTimeMillis() - lastAttack
                 < s.repeatDelay) {
 
             return;
         }
 
-        resetSpear();
-
         chaining = false;
 
-        boosted = false;
+        resetFlight();
 
         if (s.targetLock && valid(mc, target)) {
 
@@ -1796,7 +1932,7 @@ public final class CombatManager {
     }
 
     /*
-     * DISTANCE CALCULATIONS
+     * DISTANCE AND MOMENTUM
      */
 
     private static double distance(
@@ -1827,7 +1963,7 @@ public final class CombatManager {
         return p.getY() - target.getY();
     }
 
-    private static double towardSpeed(
+    private static double closingSpeed(
             ClientPlayerEntity p
     ) {
 
@@ -1847,17 +1983,61 @@ public final class CombatManager {
 
         double dz = target.getZ() - p.getZ();
 
-        Vec3d velocity = p.getVelocity();
+        Vec3d motion = p.getVelocity();
 
-        return (velocity.x * dx
-                + velocity.z * dz) / d;
+        double relativeX =
+                motion.x - targetMotionX;
+
+        double relativeZ =
+                motion.z - targetMotionZ;
+
+        return (relativeX * dx
+                + relativeZ * dz) / d;
     }
 
     /*
-     * SPEAR AIM
+     * PREDICTED TARGET COORDINATES
      */
 
-    private static void spearAim(
+    private static double predictedX(
+            double time
+    ) {
+
+        if (!s.prediction) {
+
+            return target.getX();
+        }
+
+        return target.getX()
+                + MathHelper.clamp(
+                targetMotionX * time,
+                -5.0,
+                5.0
+        );
+    }
+
+    private static double predictedZ(
+            double time
+    ) {
+
+        if (!s.prediction) {
+
+            return target.getZ();
+        }
+
+        return target.getZ()
+                + MathHelper.clamp(
+                targetMotionZ * time,
+                -5.0,
+                5.0
+        );
+    }
+
+    /*
+     * LONG RANGE SPEAR AIM
+     */
+
+    private static void aimSpear(
             ClientPlayerEntity p
     ) {
 
@@ -1868,62 +2048,176 @@ public final class CombatManager {
 
         double d = distance(p);
 
-        Vec3d velocity = target.getVelocity();
+        double h = height(p);
 
-        double prediction = 0;
-
-        if (s.prediction) {
-
-            prediction = MathHelper.clamp(
-                    d / 2.0,
-                    1.0,
-                    7.0
-            );
-        }
-
-        double x = target.getX()
-                + MathHelper.clamp(
-                velocity.x * prediction,
-                -4.0,
-                4.0
+        double speed = Math.max(
+                0.8,
+                closingSpeed(p)
         );
 
-        double z = target.getZ()
-                + MathHelper.clamp(
-                velocity.z * prediction,
-                -4.0,
-                4.0
+        double lead = MathHelper.clamp(
+                d / (speed + 1.0),
+                1.0,
+                10.0
         );
 
-        double dx = x - p.getX();
+        double dx = predictedX(lead) - p.getX();
 
-        double dz = z - p.getZ();
+        double dz = predictedZ(lead) - p.getZ();
 
         float yaw = (float) Math.toDegrees(
                 Math.atan2(dz, dx)
         ) - 90.0F;
 
-        float pitch = 5.0F;
+        /*
+         * Preserve horizontal momentum
+         * at long distance.
+         */
 
-        if (d > 15.0) {
+        float pitch;
 
-            pitch = 0.0F;
+        if (d > 25.0) {
 
-        } else if (d < 8.0) {
+            pitch = h < 9.0
+                    ? -6.0F
+                    : 0.0F;
 
-            pitch = 12.0F;
+        } else if (d > 15.0) {
+
+            pitch = h < 7.0
+                    ? -3.0F
+                    : 3.0F;
+
+        } else if (d > 8.0) {
+
+            pitch = (float) MathHelper.clamp(
+                    h * 0.55,
+                    0.0,
+                    10.0
+            );
+
+        } else {
+
+            pitch = (float) MathHelper.clamp(
+                    h * 1.2,
+                    3.0,
+                    18.0
+            );
         }
 
-        rotate(p, yaw, pitch, 150.0F);
+        rotate(
+                p,
+                yaw,
+                pitch,
+                s.smartAim ? 180.0F : 65.0F
+        );
     }
 
     /*
-     * SMART MACE AIM
+     * DIRECTION VALIDATION
      */
 
-    private static void aim(
+    private static boolean aligned(
             ClientPlayerEntity p,
-            boolean hitting
+            float tolerance
+    ) {
+
+        double d = distance(p);
+
+        double speed = Math.max(
+                0.8,
+                closingSpeed(p)
+        );
+
+        double lead = MathHelper.clamp(
+                d / (speed + 1.0),
+                1.0,
+                10.0
+        );
+
+        double dx = predictedX(lead) - p.getX();
+
+        double dz = predictedZ(lead) - p.getZ();
+
+        float desired = (float) Math.toDegrees(
+                Math.atan2(dz, dx)
+        ) - 90.0F;
+
+        float error = MathHelper.wrapDegrees(
+                desired - p.getYaw()
+        );
+
+        return Math.abs(error) <= tolerance;
+    }
+
+    /*
+     * ELYTRA AIM
+     */
+
+    private static void aimGlide(
+            ClientPlayerEntity p
+    ) {
+
+        double d = distance(p);
+
+        double h = height(p);
+
+        double lead = MathHelper.clamp(
+                d / 2.0,
+                1.0,
+                9.0
+        );
+
+        double dx = predictedX(lead) - p.getX();
+
+        double dz = predictedZ(lead) - p.getZ();
+
+        float yaw = (float) Math.toDegrees(
+                Math.atan2(dz, dx)
+        ) - 90.0F;
+
+        Vec3d velocity = p.getVelocity();
+
+        double speed = Math.sqrt(
+                velocity.x * velocity.x
+                        + velocity.z * velocity.z
+        );
+
+        float pitch = s.glidePitch;
+
+        if (s.method == BotSettings.Method.SPEAR) {
+
+            pitch = d > 15.0 ? 3.0F : 10.0F;
+        }
+
+        if (speed > 1.2) {
+
+            pitch = 0.0F;
+        }
+
+        if (speed > 1.6) {
+
+            pitch = -8.0F;
+        }
+
+        if (h < 7.0 && d > 8.0) {
+
+            pitch = Math.min(
+                    pitch,
+                    -3.0F
+            );
+        }
+
+        rotate(p, yaw, pitch, 140.0F);
+    }
+
+    /*
+     * PRO MACE AIM
+     */
+
+    private static void aimMace(
+            ClientPlayerEntity p,
+            boolean strike
     ) {
 
         if (target == null) {
@@ -1935,66 +2229,95 @@ public final class CombatManager {
 
         Vec3d eye = p.getEyePos();
 
-        Vec3d velocity = target.getVelocity();
+        double x = (box.minX + box.maxX) * 0.5;
 
-        double x = (box.minX + box.maxX) / 2.0;
+        double y = (box.minY + box.maxY) * 0.5;
 
-        double y = (box.minY + box.maxY) / 2.0;
+        double z = (box.minZ + box.maxZ) * 0.5;
 
-        double z = (box.minZ + box.maxZ) / 2.0;
+        if (!strike && s.prediction) {
 
-        if (s.prediction && !hitting) {
+            double h = Math.max(
+                    0.0,
+                    height(p)
+            );
 
-            double fall = Math.max(
-                    0.35,
+            double fallSpeed = Math.max(
+                    0.4,
                     -p.getVelocity().y
             );
 
             double time = MathHelper.clamp(
-                    Math.max(0, height(p)) / fall,
+                    h / fallSpeed,
                     0.0,
-                    6.0
+                    7.0
             );
 
             if (distance(p) < 4.0) {
 
-                time = Math.min(time, 1.0);
+                time = Math.min(time, 1.5);
             }
 
-            x += MathHelper.clamp(
-                    velocity.x * time,
-                    -3.0,
-                    3.0
-            );
+            x = predictedX(time);
 
-            z += MathHelper.clamp(
-                    velocity.z * time,
-                    -3.0,
-                    3.0
-            );
+            z = predictedZ(time);
 
             if (p.isGliding()) {
 
+                Vec3d own = p.getVelocity();
+
                 x -= MathHelper.clamp(
-                        p.getVelocity().x * 0.45,
-                        -1.0,
-                        1.0
+                        own.x * 0.55,
+                        -1.2,
+                        1.2
                 );
 
                 z -= MathHelper.clamp(
-                        p.getVelocity().z * 0.45,
-                        -1.0,
-                        1.0
+                        own.z * 0.55,
+                        -1.2,
+                        1.2
                 );
             }
         }
 
-        if (hitting) {
+        if (strike) {
+
+            /*
+             * Aim inside the target hitbox,
+             * not at the target's feet.
+             */
+
+            double insetX = Math.min(
+                    0.08,
+                    (box.maxX - box.minX) * 0.2
+            );
+
+            double insetZ = Math.min(
+                    0.08,
+                    (box.maxZ - box.minZ) * 0.2
+            );
+
+            double insetY = Math.min(
+                    0.08,
+                    (box.maxY - box.minY) * 0.2
+            );
+
+            x = MathHelper.clamp(
+                    eye.x,
+                    box.minX + insetX,
+                    box.maxX - insetX
+            );
 
             y = MathHelper.clamp(
                     eye.y,
-                    box.minY + 0.05,
-                    box.maxY - 0.05
+                    box.minY + insetY,
+                    box.maxY - insetY
+            );
+
+            z = MathHelper.clamp(
+                    eye.z,
+                    box.minZ + insetZ,
+                    box.maxZ - insetZ
             );
         }
 
@@ -2017,10 +2340,10 @@ public final class CombatManager {
         );
 
         float speed = s.smartAim
-                ? 120.0F
-                : 45.0F;
+                ? 160.0F
+                : 55.0F;
 
-        if (hitting) {
+        if (strike) {
 
             speed = 180.0F;
         }
@@ -2028,7 +2351,7 @@ public final class CombatManager {
         rotate(p, yaw, pitch, speed);
     }
 
-    private static void face(
+    private static void faceTarget(
             ClientPlayerEntity p
     ) {
 
@@ -2037,16 +2360,9 @@ public final class CombatManager {
             return;
         }
 
-        double dx = target.getX() - p.getX();
+        double dx = predictedX(2.0) - p.getX();
 
-        double dz = target.getZ() - p.getZ();
-
-        if (s.prediction) {
-
-            dx += target.getVelocity().x * 2;
-
-            dz += target.getVelocity().z * 2;
-        }
+        double dz = predictedZ(2.0) - p.getZ();
 
         float yaw = (float) Math.toDegrees(
                 Math.atan2(dz, dx)
@@ -2056,7 +2372,7 @@ public final class CombatManager {
                 p,
                 yaw,
                 p.getPitch(),
-                120.0F
+                s.smartAim ? 180.0F : 60.0F
         );
     }
 
@@ -2067,12 +2383,12 @@ public final class CombatManager {
             float speed
     ) {
 
-        float delta = MathHelper.wrapDegrees(
+        float difference = MathHelper.wrapDegrees(
                 yaw - p.getYaw()
         );
 
         float yawMove = MathHelper.clamp(
-                delta,
+                difference,
                 -speed,
                 speed
         );
@@ -2095,10 +2411,10 @@ public final class CombatManager {
     }
 
     /*
-     * CHECK CROSSHAIR AND HITBOX
+     * NORMAL REACH VALIDATION
      */
 
-    private static boolean hitbox(
+    private static boolean canHit(
             ClientPlayerEntity p
     ) {
 
@@ -2124,7 +2440,7 @@ public final class CombatManager {
     }
 
     /*
-     * MOVEMENT
+     * MOMENTUM CONTROL
      */
 
     private static void steer(
@@ -2134,48 +2450,67 @@ public final class CombatManager {
 
         if (target == null || p.isGliding()) {
 
-            release(mc);
+            releaseForward(mc);
 
             return;
         }
 
         double d = distance(p);
 
-        double speed = towardSpeed(p);
+        double speed = closingSpeed(p);
 
-        if (d > 1.1
-                && height(p) > 1.0
-                && speed < d * 0.28) {
+        double desired;
+
+        if (d > 15.0) {
+
+            desired = 1.35;
+
+        } else if (d > 8.0) {
+
+            desired = 1.0;
+
+        } else if (d > 4.0) {
+
+            desired = 0.65;
+
+        } else {
+
+            desired = d * 0.18;
+        }
+
+        if (d > 0.9
+                && height(p) > 0.5
+                && speed < desired) {
 
             if (!mc.options.forwardKey.isPressed()) {
 
                 mc.options.forwardKey.setPressed(true);
 
-                forward = true;
+                forwardControlled = true;
             }
 
         } else {
 
-            release(mc);
+            releaseForward(mc);
         }
     }
 
-    private static void release(
+    private static void releaseForward(
             MinecraftClient mc
     ) {
 
-        if (forward
+        if (forwardControlled
                 && mc != null
                 && mc.options != null) {
 
             mc.options.forwardKey.setPressed(false);
         }
 
-        forward = false;
+        forwardControlled = false;
     }
 
     /*
-     * HOTBAR SEARCH
+     * ITEM SEARCH
      */
 
     private static int find(
@@ -2197,26 +2532,32 @@ public final class CombatManager {
         return -1;
     }
 
+    private static boolean isSpear(
+            ItemStack stack
+    ) {
+
+        if (stack == null || stack.isEmpty()) {
+
+            return false;
+        }
+
+        String name = Registries.ITEM
+                .getId(stack.getItem())
+                .getPath();
+
+        return name.endsWith("_spear")
+                || name.equals("spear");
+    }
+
     private static int findSpear(
             ClientPlayerEntity p
     ) {
 
         for (int i = 0; i < 9; i++) {
 
-            ItemStack stack =
-                    p.getInventory().getStack(i);
-
-            if (stack.isEmpty()) {
-
-                continue;
-            }
-
-            String name = Registries.ITEM
-                    .getId(stack.getItem())
-                    .getPath();
-
-            if (name.endsWith("_spear")
-                    || name.equals("spear")) {
+            if (isSpear(
+                    p.getInventory().getStack(i)
+            )) {
 
                 return i;
             }
@@ -2272,6 +2613,11 @@ public final class CombatManager {
             return;
         }
 
+        if (p.getMainHandStack().isOf(Items.MACE)) {
+
+            return;
+        }
+
         int slot = find(p, Items.MACE);
 
         if (slot >= 0) {
@@ -2294,15 +2640,14 @@ public final class CombatManager {
             return true;
         }
 
-        ItemStack stack =
-                p.getInventory().getStack(slot);
-
         return p.getItemCooldownManager()
-                .isCoolingDown(stack);
+                .isCoolingDown(
+                        p.getInventory().getStack(slot)
+                );
     }
 
     /*
-     * RIGHT CLICK ITEM
+     * ITEM INTERACTION
      */
 
     private static boolean use(
@@ -2311,9 +2656,9 @@ public final class CombatManager {
             int slot
     ) {
 
-        if (mc.interactionManager == null
-                || slot < 0
-                || slot >= 9) {
+        if (slot < 0
+                || slot >= 9
+                || mc.interactionManager == null) {
 
             return false;
         }
@@ -2340,22 +2685,22 @@ public final class CombatManager {
 
         select(p, slot);
 
-        boolean result =
+        boolean accepted =
                 mc.interactionManager.interactItem(
                         p,
                         Hand.MAIN_HAND
                 ).isAccepted();
 
-        if (result) {
+        if (accepted) {
 
             p.swingHand(Hand.MAIN_HAND);
         }
 
-        return result;
+        return accepted;
     }
 
     /*
-     * ELYTRA CHECK
+     * ELYTRA AND ARMOR
      */
 
     private static boolean wearingElytra(
@@ -2374,10 +2719,6 @@ public final class CombatManager {
         return wearingElytra(p)
                 || find(p, Items.ELYTRA) >= 0;
     }
-
-    /*
-     * EQUIP ELYTRA
-     */
 
     private static boolean equipElytra(
             MinecraftClient mc,
@@ -2404,19 +2745,14 @@ public final class CombatManager {
         return swap(mc, p, slot);
     }
 
-    /*
-     * EQUIP CHESTPLATE
-     */
-
     private static boolean equipChest(
             MinecraftClient mc,
             ClientPlayerEntity p
     ) {
 
-        ItemStack current =
-                p.getEquippedStack(
-                        EquipmentSlot.CHEST
-                );
+        ItemStack current = p.getEquippedStack(
+                EquipmentSlot.CHEST
+        );
 
         if (!current.isEmpty()) {
 
@@ -2440,10 +2776,6 @@ public final class CombatManager {
         return swap(mc, p, slot);
     }
 
-    /*
-     * INVENTORY ARMOR SWAP
-     */
-
     private static boolean swap(
             MinecraftClient mc,
             ClientPlayerEntity p,
@@ -2453,6 +2785,11 @@ public final class CombatManager {
         if (slot < 0
                 || slot >= 9
                 || mc.interactionManager == null) {
+
+            return false;
+        }
+
+        if (swapCooldown > 0) {
 
             return false;
         }
@@ -2471,11 +2808,13 @@ public final class CombatManager {
                 p
         );
 
+        swapCooldown = 2;
+
         return true;
     }
 
     /*
-     * START NORMAL ELYTRA GLIDING
+     * NORMAL ELYTRA GLIDE
      */
 
     private static void requestGlide(
@@ -2490,7 +2829,7 @@ public final class CombatManager {
             return;
         }
 
-        if (ticks % 3 != 0) {
+        if (glideCooldown > 0) {
 
             return;
         }
@@ -2502,11 +2841,12 @@ public final class CombatManager {
                                 .START_FALL_FLYING
                 )
         );
+
+        glideCooldown = 3;
     }
 
     /*
-     * FIREWORKS
-     * ONLY CLASSIC METHOD
+     * CLASSIC FIREWORK BOOST
      */
 
     private static boolean rocket(
