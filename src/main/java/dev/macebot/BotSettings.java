@@ -13,60 +13,42 @@ public class BotSettings {
         HIGH_DAMAGE
     }
 
-    public TargetMode targetMode =
-        TargetMode.MOBS;
+    public TargetMode targetMode = TargetMode.MOBS;
 
     public CombatMode combatMode =
         CombatMode.AGGRESSIVE;
-
-    // COMBAT
 
     public boolean enabled = false;
 
     public boolean fireworkBoost = true;
     public boolean autoChestplate = true;
     public boolean autoMace = true;
-
     public boolean autoRepeat = true;
     public boolean windBurstChain = true;
     public boolean targetLock = true;
 
+    public boolean particles = true;
+    public boolean animation = true;
+
     public int detectionRange = 32;
     public int flightHeight = 12;
 
-    public int fireworkDelay = 1000;
+    public int fireworkDelay = 500;
     public int repeatDelay = 0;
+
+    public int burstHeight = 4;
 
     public int smashCount = 0;
     public int chainCount = 0;
 
     public String status = "READY";
 
-    // MOVEMENT
-
-    public boolean boatFly = false;
-
-    public boolean boatNoClip = false;
-
-    public double boatSpeed = 1.0;
-
-    public double verticalSpeed = 0.5;
-
-    public String boatStatus = "OFF";
-
-    // VISUALS
-
-    public boolean particles = true;
-    public boolean animation = true;
-
     public void cycleTarget() {
 
         targetMode = switch (targetMode) {
 
             case PLAYERS -> TargetMode.MOBS;
-
             case MOBS -> TargetMode.BOTH;
-
             case BOTH -> TargetMode.PLAYERS;
         };
     }
@@ -78,27 +60,27 @@ public class BotSettings {
             combatMode = CombatMode.HIGH_DAMAGE;
 
             flightHeight = 25;
-
-            fireworkDelay = 1500;
+            fireworkDelay = 1000;
 
         } else {
 
             combatMode = CombatMode.AGGRESSIVE;
 
             flightHeight = 12;
-
-            fireworkDelay = 1000;
+            fireworkDelay = 500;
         }
     }
 
     public void cycleRange() {
 
-        detectionRange += 8;
+        detectionRange = nextValue(
 
-        if (detectionRange > 64) {
+            new int[] {
+                8, 16, 24, 32, 40, 48, 56, 64
+            },
 
-            detectionRange = 8;
-        }
+            detectionRange
+        );
     }
 
     public void cycleHeight() {
@@ -119,9 +101,8 @@ public class BotSettings {
         fireworkDelay = nextValue(
 
             new int[] {
-                500, 750, 1000,
-                1250, 1500, 2000,
-                2500, 3000
+                250, 500, 750, 1000,
+                1250, 1500, 2000, 3000
             },
 
             fireworkDelay
@@ -141,24 +122,17 @@ public class BotSettings {
         );
     }
 
-    public void cycleBoatSpeed() {
+    public void cycleBurstHeight() {
 
-        boatSpeed += 0.25;
+        burstHeight = nextValue(
 
-        if (boatSpeed > 2.0) {
+            new int[] {
+                2, 3, 4, 5, 6,
+                7, 8, 10, 12
+            },
 
-            boatSpeed = 0.25;
-        }
-    }
-
-    public void cycleVerticalSpeed() {
-
-        verticalSpeed += 0.25;
-
-        if (verticalSpeed > 1.5) {
-
-            verticalSpeed = 0.25;
-        }
+            burstHeight
+        );
     }
 
     private int nextValue(
