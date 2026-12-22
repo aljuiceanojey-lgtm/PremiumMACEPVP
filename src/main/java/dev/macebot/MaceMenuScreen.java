@@ -291,14 +291,32 @@ public class MaceMenuScreen extends Screen {
             button(
                     bx,
                     by + gap * 2,
-                    w,
+                    half,
                     20,
-                    "Pearl Delay: §d"
+                    "Delay: §d"
                             + s.pearlDelayTicks
-                            + " ticks",
+                            + "t",
                     () -> {
 
                         s.cyclePearlDelay();
+
+                        update();
+                    }
+            );
+
+            button(
+                    bx + 106,
+                    by + gap * 2,
+                    half,
+                    20,
+                    "Height: "
+                            + on(
+                            CombatManager.heightAdvantage
+                    ),
+                    () -> {
+
+                        CombatManager.heightAdvantage =
+                                !CombatManager.heightAdvantage;
 
                         update();
                     }
@@ -558,11 +576,14 @@ public class MaceMenuScreen extends Screen {
                     by + gap * 3,
                     w,
                     20,
-                    "Smart Rotation: "
-                            + on(s.smartAim),
+                    "Height Calc: "
+                            + on(
+                            CombatManager.heightAdvantage
+                    ),
                     () -> {
 
-                        s.smartAim = !s.smartAim;
+                        CombatManager.heightAdvantage =
+                                !CombatManager.heightAdvantage;
 
                         update();
                     }
@@ -587,6 +608,9 @@ public class MaceMenuScreen extends Screen {
                                 true;
 
                         CombatManager.projectileTracking =
+                                true;
+
+                        CombatManager.heightAdvantage =
                                 true;
 
                         update();
@@ -878,6 +902,7 @@ public class MaceMenuScreen extends Screen {
                         CombatManager.confirmedTeleports = 0;
                         CombatManager.failedCombinations = 0;
                         CombatManager.lungeAttempts = 0;
+                        CombatManager.heightRelaunches = 0;
 
                         update();
                     }
@@ -1187,7 +1212,7 @@ public class MaceMenuScreen extends Screen {
 
         context.drawTextWithShadow(
                 textRenderer,
-                Text.literal("§dPREMIUM | V4.0"),
+                Text.literal("§dPREMIUM | V4.1"),
                 x + 231,
                 y + 11,
                 0xFFD39AFF
@@ -1228,7 +1253,7 @@ public class MaceMenuScreen extends Screen {
 
             int bx = x + 115;
 
-            int by = y + 111;
+            int by = y + 106;
 
             context.drawTextWithShadow(
                     textRenderer,
@@ -1248,7 +1273,7 @@ public class MaceMenuScreen extends Screen {
                                     + s.chainCount
                     ),
                     bx,
-                    by + 13,
+                    by + 12,
                     0xFFFFFFFF
             );
 
@@ -1259,7 +1284,7 @@ public class MaceMenuScreen extends Screen {
                                     + s.launchCount
                     ),
                     bx,
-                    by + 26,
+                    by + 24,
                     0xFFFFFFFF
             );
 
@@ -1270,7 +1295,7 @@ public class MaceMenuScreen extends Screen {
                                     + CombatManager.confirmedTeleports
                     ),
                     bx,
-                    by + 39,
+                    by + 36,
                     0xFFFFFFFF
             );
 
@@ -1281,7 +1306,18 @@ public class MaceMenuScreen extends Screen {
                                     + CombatManager.lungeAttempts
                     ),
                     bx,
-                    by + 52,
+                    by + 48,
+                    0xFFFFFFFF
+            );
+
+            context.drawTextWithShadow(
+                    textRenderer,
+                    Text.literal(
+                            "§dHeight re-launches: §f"
+                                    + CombatManager.heightRelaunches
+                    ),
+                    bx,
+                    by + 60,
                     0xFFFFFFFF
             );
 
@@ -1292,7 +1328,7 @@ public class MaceMenuScreen extends Screen {
                                     + CombatManager.failedCombinations
                     ),
                     bx,
-                    by + 65,
+                    by + 72,
                     0xFFFFFFFF
             );
         }
