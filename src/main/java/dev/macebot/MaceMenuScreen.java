@@ -27,7 +27,8 @@ public class MaceMenuScreen extends Screen {
     private int winX;
     private int winY;
     private long openTime;
-    private boolean listening = false;
+    // 0 none, 1 SpearBoost, 2 Pearl Assist, 3 Stun Slam, 4 Swap Mace
+    private int listening = 0;
 
     private final List<float[]> particles = new ArrayList<>();
     private final Random rng = new Random();
@@ -35,6 +36,7 @@ public class MaceMenuScreen extends Screen {
     public MaceMenuScreen() {
         super(Text.literal("MACEPVP BOT"));
         SpearBooster.init();
+        PvpAssist.init();
         this.openTime = System.currentTimeMillis();
         for (int i = 0; i < 24; i++) {
             particles.add(new float[]{
@@ -70,7 +72,7 @@ public class MaceMenuScreen extends Screen {
             String label = (i == currentTab ? "§d" : "§7") + TABS[i];
             this.addDrawableChild(ButtonWidget.builder(Text.literal(label), b -> {
                 currentTab = idx;
-                listening = false;
+                listening = 0;
                 this.init();
             }).dimensions(tabX + i * (w1 + 3), tabY, w1, 16).build());
         }
@@ -81,7 +83,7 @@ public class MaceMenuScreen extends Screen {
             String label = (idx == currentTab ? "§d" : "§7") + TABS[idx];
             this.addDrawableChild(ButtonWidget.builder(Text.literal(label), b -> {
                 currentTab = idx;
-                listening = false;
+                listening = 0;
                 this.init();
             }).dimensions(tabX + i * (w2 + 3), tabY + 18, w2, 16).build());
         }
@@ -102,7 +104,7 @@ public class MaceMenuScreen extends Screen {
             case 6 -> buildSettingsTab(cx, cy, fullW, halfW, s);
             case 7 -> buildPracticeTab(cx, cy, fullW, halfW, s);
             case 8 -> buildVisualsTab(cx, cy, fullW, halfW, s);
-            case 9 -> buildBoosterTab(cx, cy, fullW, halfW);
+            case 9 -> buildBoosterTab(cx, cy, halfW);
         }
     }
 
@@ -398,38 +400,60 @@ public class MaceMenuScreen extends Screen {
                 }).dimensions(cx + halfW + 6, cy, halfW, 20).build());
     }
 
-    private void buildBoosterTab(int cx, int cy, int fullW, int halfW) {
-        String keyLabel = listening ? "§ePress a key..." : "§d" + SpearBooster.keyName();
-        this.addDrawableChild(ButtonWidget.builder(
-                Text.literal("SpearBoost Key: [ " + keyLabel + " §f]"),
-                b -> {
-                    listening = true;
-                    this.init();
-                }).dimensions(cx, cy, fullW, 20).build());
+    private void buildBoosterTab(int cx, int cy, int halfW) {
+        int rx = cx + halfW + 6;
 
-        this.addDrawableChild(ButtonWidget.builder(
-                Text.literal("Click: §e" + (SpearBooster.leftClick ? "LEFT" : "RIGHT")),
-                b -> {
-                    SpearBooster.leftClick = !SpearBooster.leftClick;
-                    this.init();
-                }).dimensions(cx, cy + 24, halfW, 20).build());
+        keyButton(cx, cy, halfW, 1, "SpearBoost", SpearBooster.keyName());
+        button(rx, cy, halfW, "Spear Click: §e" + (SpearBooster.leftClick ? "LEFT" : "RIGHT"),
+                () -> SpearBooster.leftClick = !SpearBooster.leftClick);
 
-        this.addDrawableChild(ButtonWidget.builder(
-                Text.literal("Swap Back: §e" + SpearBooster.holdTicks + "t"),
-                b -> {
-                    SpearBooster.holdTicks = (SpearBooster.holdTicks % 4) + 1;
-                    this.init();
-                }).dimensions(cx + halfW + 6, cy + 24, halfW, 20).build());
+        button(cx, cy + 22, halfW, "Spear Back: §e" + SpearBooster.holdTicks + "t",
+                () -> SpearBooster.holdTicks = (SpearBooster.holdTicks % 4) + 1);
+        keyButton(rx, cy + 22, halfW, 2, "PearlAssist", PvpAssist.keyName(PvpAssist.pearlKey));
+
+        button(cx, cy + 44, halfW, "Stun Slam: " + boolTxt(PvpAssist.stunSlam),
+                () -> PvpAssist.stunSlam = !PvpAssist.stunSlam);
+        keyButton(rx, cy + 44, halfW, 3, "Stun Key", PvpAssist.keyName(PvpAssist.stunKey));
+
+        button(cx, cy + 66, halfW, "Swap Mace: " + boolTxt(PvpAssist.swapMace),
+                () -> PvpAssist.swapMace = !PvpAssist.swapMace);
+        keyButton(rx, cy + 66, halfW, 4, "Swap Key", PvpAssist.keyName(PvpAssist.swapKey));
+
+        button(cx, cy + 88, halfW, "Pearl Gap: §e" + PvpAssist.pearlGap + "t",
+                () -> PvpAssist.pearlGap = (PvpAssist.pearlGap % 4) + 1);
+        button(rx, cy + 88, halfW, "Swap Return: " + boolTxt(PvpAssist.swapReturn),
+                () -> PvpAssist.swapReturn = !PvpAssist.swapReturn);
+    }
+
+    private void button(int x, int y, int w, String label, Runnable action) {
+        this.addDrawableChild(ButtonWidget.builder(Text.literal(label), b -> {
+            action.run();
+            this.init();
+        }).dimensions(x, y, w, 20).build());
+    }
+
+    private void keyButton(int x, int y, int w, int id, String name, String key) {
+        String shown = listening == id ? "§ePress..." : "§d" + key;
+        button(x, y, w, name + ": [" + shown + "§f]", () -> listening = id);
+    }
+
+    private void bind(InputUtil.Key key) {
+        switch (listening) {
+            case 1 -> SpearBooster.boostKey = key;
+            case 2 -> PvpAssist.pearlKey = key;
+            case 3 -> PvpAssist.stunKey = key;
+            case 4 -> PvpAssist.swapKey = key;
+        }
+        listening = 0;
+        this.init();
     }
 
     @Override
     public boolean keyPressed(KeyInput input) {
-        if (listening) {
-            SpearBooster.boostKey = input.key() == GLFW.GLFW_KEY_ESCAPE
+        if (listening != 0) {
+            bind(input.key() == GLFW.GLFW_KEY_ESCAPE
                     ? null
-                    : InputUtil.Type.KEYSYM.createFromCode(input.key());
-            listening = false;
-            this.init();
+                    : InputUtil.Type.KEYSYM.createFromCode(input.key()));
             return true;
         }
         return super.keyPressed(input);
@@ -438,10 +462,8 @@ public class MaceMenuScreen extends Screen {
     @Override
     public boolean mouseClicked(Click click, boolean doubled) {
         // Middle and side buttons can be bound; left/right still work the menu
-        if (listening && click.button() >= 2) {
-            SpearBooster.boostKey = InputUtil.Type.MOUSE.createFromCode(click.button());
-            listening = false;
-            this.init();
+        if (listening != 0 && click.button() >= 2) {
+            bind(InputUtil.Type.MOUSE.createFromCode(click.button()));
             return true;
         }
         return super.mouseClicked(click, doubled);
@@ -478,7 +500,7 @@ public class MaceMenuScreen extends Screen {
 
         context.fill(winX + 2, winY + 2, winX + WIN_W - 2, winY + 22, 0xFF230D44);
         context.drawTextWithShadow(this.textRenderer, "§d§lMACEPVP BOT", winX + 10, winY + 8, 0xFFFFFFFF);
-        context.drawTextWithShadow(this.textRenderer, "§7PREMIUM | V4.4", winX + WIN_W - 88, winY + 8, 0xFFCCCCCC);
+        context.drawTextWithShadow(this.textRenderer, "§7PREMIUM | V4.5", winX + WIN_W - 88, winY + 8, 0xFFCCCCCC);
 
         if (s.guiParticles) {
             for (float[] pt : particles) {
@@ -550,9 +572,8 @@ public class MaceMenuScreen extends Screen {
                 context.drawTextWithShadow(this.textRenderer, "§7Failed Combos: §c" + CombatManager.failedCombinations, infoX, sy + 49, 0xFFCCCCCC);
             }
             case 9 -> {
-                context.drawTextWithShadow(this.textRenderer, "§dSpearBoost: §fSpear -> click -> Slot 1", infoX, infoY, 0xFFFFFFFF);
-                context.drawTextWithShadow(this.textRenderer, "§7Lunge III needs LEFT click in vanilla.", infoX, infoY + 11, 0xFFCCCCCC);
-                context.drawTextWithShadow(this.textRenderer, "§7Status: §e" + SpearBooster.status, infoX, infoY + 22, 0xFFCCCCCC);
+                context.drawTextWithShadow(this.textRenderer, "§7SpearBoost: §e" + SpearBooster.status, infoX, winY + 182, 0xFFCCCCCC);
+                context.drawTextWithShadow(this.textRenderer, "§7Assist: §e" + PvpAssist.status, infoX, winY + 194, 0xFFCCCCCC);
             }
             default -> {
                 context.drawTextWithShadow(this.textRenderer, "§7Keys: §dRSHIFT §7Menu | §dR §7Toggle | §dX §7Stop", infoX, infoY + 12, 0xFFAAAAAA);
