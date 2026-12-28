@@ -1,9 +1,13 @@
 package dev.macebot;
 
+import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.input.KeyInput;
+import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,19 +20,21 @@ public class MaceMenuScreen extends Screen {
 
     private static final String[] TABS = {
             "Combat", "Launch", "Spear", "Targets", "Prediction",
-            "Chain", "Settings", "Practice", "Visuals"
+            "Chain", "Settings", "Practice", "Visuals", "Booster"
     };
 
     private int currentTab = 0;
     private int winX;
     private int winY;
     private long openTime;
+    private boolean listening = false;
 
     private final List<float[]> particles = new ArrayList<>();
     private final Random rng = new Random();
 
     public MaceMenuScreen() {
         super(Text.literal("MACEPVP BOT"));
+        SpearBooster.init();
         this.openTime = System.currentTimeMillis();
         for (int i = 0; i < 24; i++) {
             particles.add(new float[]{
@@ -53,7 +59,6 @@ public class MaceMenuScreen extends Screen {
         this.winX = (this.width - WIN_W) / 2;
         this.winY = (this.height - WIN_H) / 2;
 
-        // Tab buttons (2 rows to fit all 9 tabs cleanly inside 330px)
         int tabX = winX + 8;
         int tabY = winY + 26;
         int row1Count = 5;
@@ -65,6 +70,7 @@ public class MaceMenuScreen extends Screen {
             String label = (i == currentTab ? "§d" : "§7") + TABS[i];
             this.addDrawableChild(ButtonWidget.builder(Text.literal(label), b -> {
                 currentTab = idx;
+                listening = false;
                 this.init();
             }).dimensions(tabX + i * (w1 + 3), tabY, w1, 16).build());
         }
@@ -75,6 +81,7 @@ public class MaceMenuScreen extends Screen {
             String label = (idx == currentTab ? "§d" : "§7") + TABS[idx];
             this.addDrawableChild(ButtonWidget.builder(Text.literal(label), b -> {
                 currentTab = idx;
+                listening = false;
                 this.init();
             }).dimensions(tabX + i * (w2 + 3), tabY + 18, w2, 16).build());
         }
@@ -95,6 +102,7 @@ public class MaceMenuScreen extends Screen {
             case 6 -> buildSettingsTab(cx, cy, fullW, halfW, s);
             case 7 -> buildPracticeTab(cx, cy, fullW, halfW, s);
             case 8 -> buildVisualsTab(cx, cy, fullW, halfW, s);
+            case 9 -> buildBoosterTab(cx, cy, fullW, halfW);
         }
     }
 
@@ -390,6 +398,55 @@ public class MaceMenuScreen extends Screen {
                 }).dimensions(cx + halfW + 6, cy, halfW, 20).build());
     }
 
+    private void buildBoosterTab(int cx, int cy, int fullW, int halfW) {
+        String keyLabel = listening ? "§ePress a key..." : "§d" + SpearBooster.keyName();
+        this.addDrawableChild(ButtonWidget.builder(
+                Text.literal("SpearBoost Key: [ " + keyLabel + " §f]"),
+                b -> {
+                    listening = true;
+                    this.init();
+                }).dimensions(cx, cy, fullW, 20).build());
+
+        this.addDrawableChild(ButtonWidget.builder(
+                Text.literal("Click: §e" + (SpearBooster.leftClick ? "LEFT" : "RIGHT")),
+                b -> {
+                    SpearBooster.leftClick = !SpearBooster.leftClick;
+                    this.init();
+                }).dimensions(cx, cy + 24, halfW, 20).build());
+
+        this.addDrawableChild(ButtonWidget.builder(
+                Text.literal("Swap Back: §e" + SpearBooster.holdTicks + "t"),
+                b -> {
+                    SpearBooster.holdTicks = (SpearBooster.holdTicks % 4) + 1;
+                    this.init();
+                }).dimensions(cx + halfW + 6, cy + 24, halfW, 20).build());
+    }
+
+    @Override
+    public boolean keyPressed(KeyInput input) {
+        if (listening) {
+            SpearBooster.boostKey = input.key() == GLFW.GLFW_KEY_ESCAPE
+                    ? null
+                    : InputUtil.Type.KEYSYM.createFromCode(input.key());
+            listening = false;
+            this.init();
+            return true;
+        }
+        return super.keyPressed(input);
+    }
+
+    @Override
+    public boolean mouseClicked(Click click, boolean doubled) {
+        // Middle and side buttons can be bound; left/right still work the menu
+        if (listening && click.button() >= 2) {
+            SpearBooster.boostKey = InputUtil.Type.MOUSE.createFromCode(click.button());
+            listening = false;
+            this.init();
+            return true;
+        }
+        return super.mouseClicked(click, doubled);
+    }
+
     private void resetStats(BotSettings s) {
         s.smashCount = 0;
         s.chainCount = 0;
@@ -409,13 +466,9 @@ public class MaceMenuScreen extends Screen {
         BotSettings s = MaceBotClient.SETTINGS;
         double t = (System.currentTimeMillis() - openTime) / 1000.0;
 
-        // Dim outer background
         context.fill(0, 0, this.width, this.height, 0x88080212);
-
-        // Main panel body
         context.fill(winX, winY, winX + WIN_W, winY + WIN_H, 0xEE140826);
 
-        // Animated purple border glow
         int pulse = s.guiAnimation ? (int) (150 + 85 * Math.sin(t * 3.0)) : 200;
         int borderColor = (0xFF << 24) | (pulse << 16) | (0x28 << 8) | 0xFF;
         context.fill(winX, winY, winX + WIN_W, winY + 2, borderColor);
@@ -423,12 +476,10 @@ public class MaceMenuScreen extends Screen {
         context.fill(winX, winY, winX + 2, winY + WIN_H, borderColor);
         context.fill(winX + WIN_W - 2, winY, winX + WIN_W, winY + WIN_H, borderColor);
 
-        // Header bar
         context.fill(winX + 2, winY + 2, winX + WIN_W - 2, winY + 22, 0xFF230D44);
-        context.drawTextWithShadow(this.textRenderer, "§d§lMACEPVP BOT", winX + 10, winY + 8, 0xFFFFFF);
-        context.drawTextWithShadow(this.textRenderer, "§7PREMIUM | V4.3", winX + WIN_W - 88, winY + 8, 0xCCCCCC);
+        context.drawTextWithShadow(this.textRenderer, "§d§lMACEPVP BOT", winX + 10, winY + 8, 0xFFFFFFFF);
+        context.drawTextWithShadow(this.textRenderer, "§7PREMIUM | V4.4", winX + WIN_W - 88, winY + 8, 0xFFCCCCCC);
 
-        // Subtle animated particles inside panel
         if (s.guiParticles) {
             for (float[] pt : particles) {
                 if (s.guiAnimation) {
@@ -450,7 +501,6 @@ public class MaceMenuScreen extends Screen {
 
         super.render(context, mouseX, mouseY, delta);
 
-        // Tab-specific info text
         int infoX = winX + 12;
         int infoY = winY + 144;
         switch (currentTab) {
@@ -459,59 +509,63 @@ public class MaceMenuScreen extends Screen {
                 String line2;
                 switch (s.method) {
                     case SPEAR -> {
-                        line1 = "§7Pro Spear: §fPearl+Wind up -> full-charge Lunge III -> Mace smash.";
+                        line1 = "§7Pro Spear: §fPearl+Wind up -> Lunge III -> Mace smash.";
                         line2 = "§7Uses Elytra glide between lunges to hold height.";
                     }
                     case SPEAR_V2 -> {
-                        line1 = "§7Spear Mace v2: §fFar -> Wind Charge DOWN + right-click Spear lunge";
-                        line2 = "§7with Slot 1 reset (inf lunge) -> predicted Mace smash.";
+                        line1 = "§7Spear Mace v2: §fWind Charge DOWN + Spear lunge";
+                        line2 = "§7with Slot 1 reset -> predicted Mace smash.";
                     }
                     case PEARL -> {
-                        line1 = "§7Pearl Mace: §fPearl+Wind up -> predicted Mace dive & smash.";
+                        line1 = "§7Pearl Mace: §fPearl+Wind up -> Mace dive & smash.";
                         line2 = "§7No Elytra or Spear; re-launches if target is higher.";
                     }
                     case GLIDE -> {
-                        line1 = "§7Glide Elytra: §fPearl+Wind up -> Elytra approach -> Mace smash.";
+                        line1 = "§7Glide Elytra: §fPearl+Wind up -> glide -> Mace smash.";
                         line2 = "§7Auto-swaps Chestplate before hit; no fireworks.";
                     }
                     default -> {
-                        line1 = "§7Classic Firework: §fElytra + Rockets climb -> Mace dive & Wind Burst.";
+                        line1 = "§7Classic: §fRockets climb -> Mace dive & Wind Burst.";
                         line2 = "§7Re-climbs with rockets whenever target goes higher.";
                     }
                 }
-                context.drawTextWithShadow(this.textRenderer, line1, infoX, infoY, 0xCCCCCC);
-                context.drawTextWithShadow(this.textRenderer, line2, infoX, infoY + 11, 0xCCCCCC);
-                context.drawTextWithShadow(this.textRenderer, "§7Hotbar: §f1 Mace | 2 Spear | 3 Pearl | 4 Wind | 5 Elytra | 6 Chest", infoX, infoY + 24, 0xAAAAAA);
+                context.drawTextWithShadow(this.textRenderer, line1, infoX, infoY, 0xFFCCCCCC);
+                context.drawTextWithShadow(this.textRenderer, line2, infoX, infoY + 11, 0xFFCCCCCC);
+                context.drawTextWithShadow(this.textRenderer, "§71 Mace|2 Spear|3 Pearl|4 Wind|5 Elytra|6 Chest", infoX, infoY + 24, 0xFFAAAAAA);
             }
             case 2 -> {
-                context.drawTextWithShadow(this.textRenderer, "§dSpear Mace v2 Tip:", infoX, infoY, 0xDDA0DD);
-                context.drawTextWithShadow(this.textRenderer, "§7Put Mace in Slot 1 & Spear in Slot 2 for instant Slot 1 reset.", infoX, infoY + 11, 0xCCCCCC);
-                context.drawTextWithShadow(this.textRenderer, "§7Keep Wind Charges on hotbar for far Wind-Down launches.", infoX, infoY + 22, 0xCCCCCC);
+                context.drawTextWithShadow(this.textRenderer, "§dSpear Mace v2 Tip:", infoX, infoY, 0xFFDDA0DD);
+                context.drawTextWithShadow(this.textRenderer, "§7Mace in Slot 1 & Spear in Slot 2.", infoX, infoY + 11, 0xFFCCCCCC);
+                context.drawTextWithShadow(this.textRenderer, "§7Keep Wind Charges on hotbar.", infoX, infoY + 22, 0xFFCCCCCC);
             }
             case 8 -> {
                 int sy = winY + 94;
-                context.drawTextWithShadow(this.textRenderer, "§dLive Combat Counters:", infoX, sy, 0xFFFFFF);
-                context.drawTextWithShadow(this.textRenderer, "§7Smash Attempts: §e" + s.smashCount, infoX, sy + 13, 0xCCCCCC);
-                context.drawTextWithShadow(this.textRenderer, "§7Burst Detections: §e" + s.chainCount, infoX + 160, sy + 13, 0xCCCCCC);
-                context.drawTextWithShadow(this.textRenderer, "§7Launches: §e" + s.launchCount, infoX, sy + 25, 0xCCCCCC);
-                context.drawTextWithShadow(this.textRenderer, "§7TP Detections: §e" + CombatManager.confirmedTeleports, infoX + 160, sy + 25, 0xCCCCCC);
-                context.drawTextWithShadow(this.textRenderer, "§7Lunge Attempts: §e" + CombatManager.lungeAttempts, infoX, sy + 37, 0xCCCCCC);
-                context.drawTextWithShadow(this.textRenderer, "§7Height Re-launches: §e" + CombatManager.heightRelaunches, infoX + 160, sy + 37, 0xCCCCCC);
-                context.drawTextWithShadow(this.textRenderer, "§7Failed Combos: §c" + CombatManager.failedCombinations, infoX, sy + 49, 0xCCCCCC);
+                context.drawTextWithShadow(this.textRenderer, "§dLive Combat Counters:", infoX, sy, 0xFFFFFFFF);
+                context.drawTextWithShadow(this.textRenderer, "§7Smash Attempts: §e" + s.smashCount, infoX, sy + 13, 0xFFCCCCCC);
+                context.drawTextWithShadow(this.textRenderer, "§7Burst Detections: §e" + s.chainCount, infoX + 160, sy + 13, 0xFFCCCCCC);
+                context.drawTextWithShadow(this.textRenderer, "§7Launches: §e" + s.launchCount, infoX, sy + 25, 0xFFCCCCCC);
+                context.drawTextWithShadow(this.textRenderer, "§7TP Detections: §e" + CombatManager.confirmedTeleports, infoX + 160, sy + 25, 0xFFCCCCCC);
+                context.drawTextWithShadow(this.textRenderer, "§7Lunge Attempts: §e" + CombatManager.lungeAttempts, infoX, sy + 37, 0xFFCCCCCC);
+                context.drawTextWithShadow(this.textRenderer, "§7Height Re-launches: §e" + CombatManager.heightRelaunches, infoX + 160, sy + 37, 0xFFCCCCCC);
+                context.drawTextWithShadow(this.textRenderer, "§7Failed Combos: §c" + CombatManager.failedCombinations, infoX, sy + 49, 0xFFCCCCCC);
+            }
+            case 9 -> {
+                context.drawTextWithShadow(this.textRenderer, "§dSpearBoost: §fSpear -> click -> Slot 1", infoX, infoY, 0xFFFFFFFF);
+                context.drawTextWithShadow(this.textRenderer, "§7Lunge III needs LEFT click in vanilla.", infoX, infoY + 11, 0xFFCCCCCC);
+                context.drawTextWithShadow(this.textRenderer, "§7Status: §e" + SpearBooster.status, infoX, infoY + 22, 0xFFCCCCCC);
             }
             default -> {
-                context.drawTextWithShadow(this.textRenderer, "§7Keys: §dRSHIFT §7Menu | §dR §7Toggle | §dX §7Stop", infoX, infoY + 12, 0xAAAAAA);
+                context.drawTextWithShadow(this.textRenderer, "§7Keys: §dRSHIFT §7Menu | §dR §7Toggle | §dX §7Stop", infoX, infoY + 12, 0xFFAAAAAA);
             }
         }
 
-        // Status footer
         context.fill(winX + 2, winY + WIN_H - 20, winX + WIN_W - 2, winY + WIN_H - 2, 0xFF1D0A38);
         context.drawTextWithShadow(
                 this.textRenderer,
                 "§d" + s.method.displayName + " §7| §f" + s.status,
                 winX + 10,
                 winY + WIN_H - 14,
-                0xFFFFFF
+                0xFFFFFFFF
         );
     }
 }
